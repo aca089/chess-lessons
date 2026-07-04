@@ -2,8 +2,8 @@
 id: T004
 title: PGN parser with clock extraction
 phase: 1
-status: todo
-owner: ""
+status: in-progress
+owner: "implementer/sonnet/2026-07-04"
 depends_on: [T001]
 ---
 
