@@ -17,7 +17,8 @@ UX per docs/PRODUCT.md screen 1: one field, no signup, no onboarding questions. 
 - [ ] Username field with submit; invalid user → inline "user not found"; network failure → retry affordance (never a blank screen)
 - [ ] On success shows profile (username, rapid rating, avatar if available) and imports games newest-first up to the cap
 - [ ] Games parsed (T004) and persisted (T005) as months arrive; parse failures counted, not fatal
-- [ ] `meta` table records username + lastSyncAt; revisiting the app with data present skips straight to report/analyze
+- [ ] `profiles` row upserted and `meta.activeUsername` set; revisiting the app with an active profile skips straight to report/analyze
+- [ ] Entering a different username creates/activates a separate profile (ADR-0006) — existing profiles' data untouched; a small "switch user" affordance exists wherever the username is displayed
 - [ ] Navigates to `/analyze` when import completes (or immediately once ≥1 game is stored, with import continuing)
 - [ ] Works at 375px; `npm run check` green
 

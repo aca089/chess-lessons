@@ -45,14 +45,21 @@ The `lib`/`engine` vs `features` boundary is load-bearing: it is what lets logic
 
 ## Data model (Dexie tables)
 
-- `games` — key `id` (chess.com uuid). Normalized game: players, ratings, result, termination, ECO, timeControl, endTime, plus `moves[]` of `{ san, fenAfter, clockSecs }`. Immutable once written.
+Tables split into player-agnostic (keyed by game identity, shared across profiles) and player-scoped (carry a `username` key). See ADR-0006.
+
+- `games` — key `id` (chess.com uuid). Normalized game: players, ratings, result, termination, ECO, timeControl, endTime, plus `moves[]` of `{ san, fenAfter, clockSecs }`. Immutable once written. Player-agnostic.
 - `moveEvals` — key `[gameId+ply]`. `{ gameId, ply, pass: 'shallow'|'deep', cp, mate?, bestLine[], depth }`. Immutable per (gameId, ply, pass); deep overwrites shallow for the same ply.
 - `analysisState` — key `gameId`. `{ status: 'pending'|'shallow-done'|'done', updatedAt }`. Makes the pipeline resumable.
-- `leaks` — derived. `{ leakType, events[], gamesAffected, eloCost, confidence, computedAt }`.
-- `drillCards` — `{ id, fen, sideToMove, solutionLine[], userMove, gameId, playedAt, srs: { interval, ease, dueAt, reps } }`.
-- `meta` — `{ username, rating, lastSyncAt, settings }`.
+- `leaks` — derived, player-scoped. `{ username, leakType, events[], gamesAffected, eloCost, confidence, computedAt }`.
+- `drillCards` — player-scoped. `{ id, username, fen, sideToMove, solutionLine[], userMove, gameId, playedAt, srs: { interval, ease, dueAt, reps } }`.
+- `profiles` — key `username`. `{ username, rating, lastSyncAt, settings }`.
+- `meta` — singleton `{ activeUsername }` selecting the current profile; switching profiles never deletes another profile's data.
 
 **Invariant: `games` and `moveEvals` are the expensive source of truth; `leaks` and report data are cheap derived views that must be recomputable from scratch at any time.** Diagnosis logic changes never require re-running the engine.
+
+## Multi-user and scale model (ADR-0006)
+
+There is no server, so there is no scaling problem: each user's browser is their own backend (compute + storage), the host serves static files at CDN scale, and Chess.com API traffic originates from each user's own IP under the per-client serial queue. The two COOP/COEP headers are a performance enhancement (multi-threaded WASM), never a functional requirement — the app must work single-threaded on hosts that cannot set headers. The one forbidden move is introducing server-side per-user state without a superseding ADR.
 
 ## Analysis pipeline (ADR-0003)
 

@@ -11,6 +11,7 @@ Append-only log of binding decisions. To reverse a decision, write a new ADR tha
 | [0003](0003-stockfish-wasm-two-pass.md) | Stockfish WASM with two-pass analysis | accepted |
 | [0004](0004-win-probability-error-model.md) | Win-probability error model over raw centipawns | accepted |
 | [0005](0005-file-based-multi-agent-workflow.md) | File-based task workflow for multi-agent development | accepted |
+| [0006](0006-scale-by-staying-static.md) | Scale by staying static; multi-user via per-browser isolation | accepted |
 
 ## Template
 
