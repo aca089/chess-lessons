@@ -4,6 +4,7 @@
 
 - **Planning** (PRODUCT/PLAN/taxonomy changes, new tasks, ADR review): Fable or Opus, interactive sessions with the user. Planning models do not implement tasks.
 - **Implementation**: Sonnet. This is pinned mechanically for subagents via `.claude/agents/implementer.md` (`model: sonnet`); for interactive implementation sessions, select Sonnet in the model picker before running `/next-task`.
+- **Milestone review**: Fable 5, pinned via `.claude/agents/milestone-reviewer.md` (`model: fable`). Runs once per milestone (M1/M2/M3) via `/milestone-review`; its verdict gates the next phase (rules in docs/PLAN.md). Rationale: three runs total, judgment-heavy, and the reviewer must be strong enough to challenge the plan, not just the code.
 - **Codex** agents: model choice lives in Codex's own config, outside this repo's control. They follow AGENTS.md directly and record their model in the task `owner:` string, which is the audit trail of which model did what.
 
 ## Spawning subagents
@@ -15,4 +16,4 @@
 
 ## Skills
 
-Invoke as slash commands: `/next-task` (pick and claim the next available task), `/record-decision` (write an ADR), `/ship-check` (run the definition-of-done gate and close out a task).
+Invoke as slash commands: `/next-task` (pick and claim the next available task), `/record-decision` (write an ADR), `/ship-check` (run the definition-of-done gate and close out a task), `/milestone-review` (run the review gate when a milestone completes).

@@ -18,6 +18,7 @@ Enter a Chess.com username (no signup), the app fetches your Rapid games, analyz
 | [docs/reference/](docs/reference/) | Chess.com API facts, diagnosis taxonomy spec |
 | [tasks/](tasks/) | Individual task files + status board |
 | [implementation-notes.md](implementation-notes.md) | Running deviations log + cross-agent gotchas |
+| [docs/reviews/](docs/reviews/) | Milestone review reports (created by the review gate) |
 
 ## Status
 

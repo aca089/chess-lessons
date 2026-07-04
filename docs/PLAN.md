@@ -20,6 +20,8 @@ Owned by the user + planning model. Task details live in `tasks/`; this file is 
 - **M2 — usable product** (end of phase 5): full flow from username to daily drills.
 - **M3 — shipped loop** (end of phase 6): deployed, return-visit loop works.
 
+**Every milestone exits through a review gate.** When a milestone's tasks are all done, the `milestone-reviewer` agent runs (Claude sessions: `/milestone-review`; see `.claude/agents/milestone-reviewer.md`). Verdicts: **approved** / **approved with follow-ups** (next phase starts, follow-up tasks join the board) / **needs work** (next phase is gated until the review's follow-up tasks land). Review reports live in `docs/reviews/`. Codex sessions cannot spawn the reviewer — if a milestone completes in a Codex session, note it in `implementation-notes.md` and leave the gate for a Claude session or the user.
+
 ## Parallelization map
 
 After T001 lands, three lanes can run concurrently with no file overlap:
