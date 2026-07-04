@@ -2,8 +2,8 @@
 id: T002
 title: App shell, routing, responsive layout
 phase: 0
-status: todo
-owner: ""
+status: in-progress
+owner: implementer/sonnet/2026-07-04
 depends_on: [T001]
 ---
 
