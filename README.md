@@ -20,6 +20,16 @@ Enter a Chess.com username (no signup), the app fetches your Rapid games, analyz
 | [implementation-notes.md](implementation-notes.md) | Running deviations log + cross-agent gotchas |
 | [docs/reviews/](docs/reviews/) | Milestone review reports (created by the review gate) |
 
+## Commands
+
+```
+npm install     # install dependencies
+npm run dev     # Vite dev server
+npm run build   # production build (tsc -b && vite build)
+npm run check   # typecheck + lint + test — the definition-of-done gate
+npm test        # vitest in watch mode
+```
+
 ## Status
 
-Pre-implementation. Planning artifacts complete; execution starts at [T001](tasks/T001-project-scaffold.md).
+Scaffold complete ([T001](tasks/T001-project-scaffold.md)). See [tasks/TASKS.md](tasks/TASKS.md) for board status.
