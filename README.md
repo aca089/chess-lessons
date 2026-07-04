@@ -17,6 +17,7 @@ Enter a Chess.com username (no signup), the app fetches your Rapid games, analyz
 | [docs/decisions/](docs/decisions/) | Architecture decision records (ADRs) |
 | [docs/reference/](docs/reference/) | Chess.com API facts, diagnosis taxonomy spec |
 | [tasks/](tasks/) | Individual task files + status board |
+| [implementation-notes.md](implementation-notes.md) | Running deviations log + cross-agent gotchas |
 
 ## Status
 

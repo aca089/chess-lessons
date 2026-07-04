@@ -12,6 +12,7 @@ A fully client-side, mobile-responsive web app. Flow: user enters a Chess.com us
 2. [docs/PLAN.md](docs/PLAN.md) — where your task sits in the sequence.
 3. [docs/reference/chesscom-api.md](docs/reference/chesscom-api.md) and [docs/reference/diagnosis-taxonomy.md](docs/reference/diagnosis-taxonomy.md) — verified facts and specs. Implement against these; do not re-derive from memory.
 4. [tasks/README.md](tasks/README.md) — task file format and lifecycle.
+5. [implementation-notes.md](implementation-notes.md) — the Deviations log. Earlier entries may affect your task.
 
 ## Task workflow (multi-agent safe)
 
@@ -22,7 +23,8 @@ Work is defined only by task files in `tasks/`. Never do unscoped work.
 3. **Implement** to the acceptance criteria. Commit in small increments, every message prefixed `T0xx:`.
 4. **Done means**: all acceptance criteria met, `npm run check` passes (typecheck + lint + tests), and any doc whose content your change invalidated is updated.
 5. **Close**: set `status: done` in frontmatter, update `TASKS.md`, and append a `## Completion notes` section to the task file — what you built, files touched, anything surprising the next agent should know. Commit as `T0xx: done`.
-6. **Blocked?** Set `status: blocked`, append a note explaining exactly what is missing, update the board, and pick another task. Do not silently work around a blocker by violating an ADR.
+6. **Edge case forces you off the plan?** Pick the conservative option, log it under Deviations in [implementation-notes.md](implementation-notes.md) (format in that file), and keep going. Never deviate silently, and never stop for something a logged conservative choice can absorb. The escalation boundary (when a deviation instead requires an ADR or blocking) is defined at the top of that file.
+7. **Blocked?** Set `status: blocked`, append a note explaining exactly what is missing, update the board, and pick another task. Do not silently work around a blocker by violating an ADR.
 
 Conflict avoidance: do not edit files that a task claimed by someone else lists in its `## Files` section. If two tasks genuinely need the same file, the later claimer coordinates by leaving a note in their task file and keeping edits minimal.
 
