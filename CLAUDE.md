@@ -1,7 +1,18 @@
 @AGENTS.md
 
-## Claude-specific notes
+## Model policy
 
-- Model roles: planning and doc restructuring happen in Fable/Opus sessions with the user; implementation sessions default to Sonnet. If you are an implementation session, stay inside the task workflow defined in AGENTS.md.
-- Skills available in this repo (invoke as slash commands): `/next-task` (pick and claim the next available task), `/record-decision` (write an ADR), `/ship-check` (run the definition-of-done gate and close out a task).
-- When spawning subagents, give each exactly one task file as its scope and include the claim protocol in its prompt. Subagents must not claim additional tasks.
+- **Planning** (PRODUCT/PLAN/taxonomy changes, new tasks, ADR review): Fable or Opus, interactive sessions with the user. Planning models do not implement tasks.
+- **Implementation**: Sonnet. This is pinned mechanically for subagents via `.claude/agents/implementer.md` (`model: sonnet`); for interactive implementation sessions, select Sonnet in the model picker before running `/next-task`.
+- **Codex** agents: model choice lives in Codex's own config, outside this repo's control. They follow AGENTS.md directly and record their model in the task `owner:` string, which is the audit trail of which model did what.
+
+## Spawning subagents
+
+- Always spawn the `implementer` agent type for coding work — that is what applies the Sonnet pin. Prompt = the task ID plus anything session-specific; the agent definition already contains the full protocol.
+- One task per subagent, ever. An agent that finishes early reports back; the orchestrating session decides what to spawn next.
+- Sequential tasks: spawn in the shared working tree. Parallel tasks (per the parallelization map in docs/PLAN.md): give each subagent `isolation: worktree` so concurrent commits don't contend for the git index, and merge lanes back as each completes. Only parallelize tasks with disjoint `## Files` lists.
+- Relay each subagent's final report (gate result, deviations, unblocked tasks) to the user — don't summarize it away.
+
+## Skills
+
+Invoke as slash commands: `/next-task` (pick and claim the next available task), `/record-decision` (write an ADR), `/ship-check` (run the definition-of-done gate and close out a task).
