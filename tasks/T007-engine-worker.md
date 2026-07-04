@@ -2,8 +2,8 @@
 id: T007
 title: Stockfish WASM engine worker
 phase: 2
-status: todo
-owner: ""
+status: in-progress
+owner: "implementer/sonnet/2026-07-04"
 depends_on: [T001]
 ---
 
