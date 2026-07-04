@@ -17,3 +17,14 @@
 ## Skills
 
 Invoke as slash commands: `/next-task` (pick and claim the next available task), `/record-decision` (write an ADR), `/ship-check` (run the definition-of-done gate and close out a task), `/milestone-review` (run the review gate when a milestone completes).
+
+## Orchestration — running the whole board unattended
+
+When a session is told to drive the board to completion (e.g. via the native `/goal` command), it is the orchestrator. Orchestrators do not implement tasks themselves — all coding happens in `implementer` subagents. The loop:
+
+1. Read `tasks/TASKS.md`, `docs/PLAN.md`, and the Deviations section of `implementation-notes.md` to establish state. This makes an interrupted run resumable — just re-read and continue.
+2. Compute the next wave: every `todo` task whose `depends_on` are all `done`. Tasks may run in parallel only if their `## Files` lists are disjoint.
+3. Spawn one `implementer` subagent per task (prompt = the task ID). Single task → shared tree. Parallel wave → `isolation: worktree` per agent; merge each lane back to `main` as it completes. Board/frontmatter merge conflicts are line-local: resolve by keeping every row's true status.
+4. Process reports: `done` → continue. `blocked` → log it, work around it with other tasks. Failed gate or claim conflict → investigate the cause yourself before respawning; never respawn the same task blindly more than once.
+5. When all tasks of a milestone's phases are done, run `/milestone-review` before starting the next phase, and obey the verdict (rules in docs/PLAN.md).
+6. Stop when: the board is complete and the final milestone review is approved (report: verdicts, deviations, anything shipped), or nothing is claimable (report exactly what is blocked and which decisions the user must make — do not invent work). Never declare completion while `npm run check` is red on `main`.
