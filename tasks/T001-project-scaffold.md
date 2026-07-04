@@ -2,8 +2,8 @@
 id: T001
 title: Project scaffold and tooling
 phase: 0
-status: todo
-owner: ""
+status: in-progress
+owner: "implementer/sonnet/2026-07-04"
 depends_on: []
 ---
 
