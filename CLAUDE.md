@@ -22,6 +22,7 @@ Invoke as slash commands: `/next-task` (pick and claim the next available task),
 
 When a session is told to drive the board to completion (e.g. via the native `/goal` command), it is the orchestrator. Orchestrators do not implement tasks themselves — all coding happens in `implementer` subagents. The loop:
 
+0. **Stand-down check** (matters for scheduled/watchdog runs): if `git log` shows commits from the last 30 minutes that this session didn't make, another orchestrator or agent is likely active — report that and stop instead of double-claiming. An `in-progress` task with no commits for over 2 hours is presumed abandoned (its session died or hit usage limits): reset it to `todo`, note the takeover in `implementation-notes.md`, and re-dispatch it.
 1. Read `tasks/TASKS.md`, `docs/PLAN.md`, and the Deviations section of `implementation-notes.md` to establish state. This makes an interrupted run resumable — just re-read and continue.
 2. Compute the next wave: every `todo` task whose `depends_on` are all `done`. Tasks may run in parallel only if their `## Files` lists are disjoint.
 3. Spawn one `implementer` subagent per task (prompt = the task ID). Single task → shared tree. Parallel wave → `isolation: worktree` per agent; merge each lane back to `main` as it completes. Board/frontmatter merge conflicts are line-local: resolve by keeping every row's true status.
