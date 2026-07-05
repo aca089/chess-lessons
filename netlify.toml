@@ -1,0 +1,14 @@
+# Netlify build + deploy config for the primary host (see docs/deployment.md and T019).
+# Netlify also reads public/_headers (copied into dist/ by Vite) for the COOP/COEP + cache rules;
+# this file only needs the build settings and the SPA fallback redirect.
+
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+# react-router's createBrowserRouter needs every path to resolve to index.html client-side —
+# there is no server, so the host must not 404 on /analyze, /report, /drills.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
