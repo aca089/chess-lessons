@@ -2,8 +2,8 @@
 id: T026
 title: Complete the mate-pattern fixture set (T011 AC remedy)
 phase: 3
-status: todo
-owner: ""
+status: in-progress
+owner: implementer/sonnet/2026-07-05
 depends_on: []
 ---
 
