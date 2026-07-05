@@ -31,4 +31,12 @@ _(none yet)_
 
 Non-deviation observations worth sharing across agents and vendors — flaky tooling, API quirks not yet in the reference docs, Windows-specific issues. Same append-only rule.
 
-_(none yet)_
+### 2026-07-04 · T002 · implementer/sonnet
+
+On Windows (and macOS, both case-insensitive filesystems), `src/App.tsx` importing
+the barrel `./app` (resolving to `src/app/index.ts`) triggers `tsc` error TS1149
+("File name differs from already included file name only in casing") because
+`App.tsx` and the `app/` directory collide case-insensitively. Fix: same-directory
+imports that would otherwise resolve through a differently-cased sibling should
+import the specific file directly (e.g. `./app/routes`) instead of the barrel.
+Imports of `../app` (the barrel) from *other* directories are unaffected.

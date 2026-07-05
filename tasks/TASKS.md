@@ -5,7 +5,7 @@ Keep in sync with task-file frontmatter. Statuses: `todo` · `in-progress` · `b
 | ID | Title | Phase | Status | Owner | Depends on |
 |---|---|---|---|---|---|
 | [T001](T001-project-scaffold.md) | Project scaffold and tooling | 0 | done | implementer/sonnet/2026-07-04 | — |
-| [T002](T002-app-shell.md) | App shell, routing, responsive layout | 0 | in-progress | implementer/sonnet/2026-07-04 | T001 |
+| [T002](T002-app-shell.md) | App shell, routing, responsive layout | 0 | done | implementer/sonnet/2026-07-04 | T001 |
 | [T003](T003-chesscom-api-client.md) | Chess.com API client | 1 | todo | | T001 |
 | [T004](T004-pgn-parser.md) | PGN parser with clock extraction | 1 | todo | | T001 |
 | [T005](T005-persistence-layer.md) | IndexedDB persistence layer | 1 | todo | | T001 |
