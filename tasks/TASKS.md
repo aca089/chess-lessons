@@ -15,7 +15,7 @@ Keep in sync with task-file frontmatter. Statuses: `todo` · `in-progress` · `b
 | [T009](T009-analysis-progress-ui.md) | Analysis progress screen | 2 | done | implementer/sonnet/2026-07-05 | T006, T008 |
 | [T010](T010-feature-extraction.md) | Per-game error event extraction | 3 | done | implementer/sonnet/2026-07-05 | T008 |
 | [T011](T011-motif-classifier.md) | Tactical motif classifier | 3 | done | implementer/sonnet/2026-07-05 | T010 |
-| [T012](T012-leak-aggregation.md) | Leak aggregation and ranking | 3 | in-progress (M1 validation needs product owner's chess.com username) | implementer/sonnet/2026-07-05 | T010, T011 |
+| [T012](T012-leak-aggregation.md) | Leak aggregation and ranking | 3 | done | implementer/sonnet/2026-07-05 | T010, T011 |
 | [T013](T013-report-screen.md) | Leak report screen | 4 | todo | | T002, T012 |
 | [T014](T014-leak-detail.md) | Leak detail with evidence positions | 4 | todo | | T013 |
 | [T015](T015-drill-generation.md) | Drill generation from mistakes | 5 | todo | | T012 |
