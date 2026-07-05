@@ -2,8 +2,8 @@
 id: T006
 title: Onboarding screen and game import
 phase: 1
-status: todo
-owner: ""
+status: in-progress
+owner: "implementer/sonnet/2026-07-05"
 depends_on: [T002, T003, T004, T005]
 ---
 
