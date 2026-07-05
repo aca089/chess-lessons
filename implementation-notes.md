@@ -117,3 +117,18 @@ test directly against the main checkout (`C:/Users/atulc/Documents/chess`, real
 reproduce on `main`. All other 9 test files (77 tests) pass in the worktree;
 `npm run typecheck`, `npm run lint`, and `npm run build` are all clean there too. Not
 fixed here (out of T006's `## Files` scope); no action needed on `main`.
+
+### 2026-07-05 · T019 · implementer/sonnet · Netlify deploy requires human credentials
+
+T019 (deploy with COOP/COEP headers, primary host Netlify per product-owner decision) cannot be
+finished end-to-end by an agent in this sandbox: `npx netlify login`/`init`/`deploy` all require
+either interactive browser OAuth or a personal access token tied to a real Netlify account, neither
+of which exists here. Everything else is done and committed: `netlify.toml`, `public/_headers`
+(COOP/COEP + immutable asset caching), `docs/deployment.md` (portable requirements + Netlify/
+Cloudflare Pages/Vercel/GitHub Pages recipes), README updates, the no-header fallback verified
+locally via `vite preview` (confirmed absent COOP/COEP headers, app still runs, single-thread
+Stockfish fallback exercised), and a local Lighthouse mobile run on the onboard screen scoring
+96/100. Task set to `blocked` rather than `done`; manual steps for the product owner are spelled
+out in `tasks/T019-deploy.md` under `## Blocked` and in `docs/deployment.md`. Not a spec deviation
+(no ADR/threshold conflict) — a genuine external-credential blocker, so no ADR was written; this is
+purely a gotcha for whoever picks this back up.
