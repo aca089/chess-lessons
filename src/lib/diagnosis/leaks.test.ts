@@ -5,6 +5,7 @@ import {
   baseLeakNumber,
   computeBaselineDropPerMove,
   detectLeaks,
+  materialSwing,
   type GameLeakInput,
 } from './leaks'
 
@@ -189,7 +190,10 @@ describe('detectMissedTactics (leak #4)', () => {
           makeEvent({
             gameId: 'gfork',
             fenBefore: '4k3/3r1r2/8/8/2N5/8/8/4K3 w - - 0 1',
-            bestLine: ['Ne5'],
+            // Full deep-pass line (fork threat followed through to the actual
+            // capture) so this clears the taxonomy's ">=2pts or mate" gate —
+            // the key move alone (Ne5) is a threat, not yet a material win.
+            bestLine: ['Ne5', 'Kd8', 'Nxd7'],
           }),
         ],
       }),
@@ -212,6 +216,75 @@ describe('detectMissedTactics (leak #4)', () => {
     const mateLeak = candidates.find((c) => c.leakType === 'missed-tactics:mate-pattern')
     expect(forkLeak?.events).toHaveLength(1)
     expect(mateLeak?.events).toHaveLength(1)
+  })
+
+  it('does not classify a >=20pt positional drop whose best line wins no material (taxonomy gate)', () => {
+    // King and rook vs king and rook; the "best line" is a quiet non-capturing
+    // king move — no material swing, no mate. Per the taxonomy, leak #4 only
+    // covers tactics (best line wins >=2pts or mates); this must never appear
+    // under any missed-tactics:* bucket even though it's graded as a blunder.
+    const game = makeGame({
+      errors: makeErrors({
+        events: [
+          makeEvent({
+            grade: 'blunder',
+            drop: 25,
+            fenBefore: '4k3/8/8/8/8/8/8/R3K3 w - - 0 1',
+            bestLine: ['Kd1'],
+          }),
+        ],
+      }),
+    })
+    const candidates = detectLeaks([game])
+    const missedTacticsLeaks = candidates.filter((c) => c.leakType.startsWith('missed-tactics:'))
+    expect(missedTacticsLeaks.every((leak) => leak.events.length === 0)).toBe(true)
+  })
+
+  it('does not classify an event with an empty best line', () => {
+    const game = makeGame({
+      errors: makeErrors({ events: [makeEvent({ grade: 'blunder', bestLine: [] })] }),
+    })
+    const candidates = detectLeaks([game])
+    const missedTacticsLeaks = candidates.filter((c) => c.leakType.startsWith('missed-tactics:'))
+    expect(missedTacticsLeaks.every((leak) => leak.events.length === 0)).toBe(true)
+  })
+
+  it('classifies a mate-ending best line as a missed tactic even with zero material swing', () => {
+    const game = makeGame({
+      errors: makeErrors({
+        events: [
+          makeEvent({
+            grade: 'blunder',
+            fenBefore: 'rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2',
+            bestLine: ['Qh4#'],
+          }),
+        ],
+      }),
+    })
+    const candidates = detectLeaks([game])
+    const mateLeak = candidates.find((c) => c.leakType === 'missed-tactics:mate-pattern')
+    expect(mateLeak?.events).toHaveLength(1)
+  })
+})
+
+describe('materialSwing', () => {
+  it('is 0 for an empty best line', () => {
+    expect(materialSwing('4k3/8/8/8/8/8/8/4K3 w - - 0 1', [])).toBe(0)
+  })
+
+  it('is 0 for a quiet non-capturing move', () => {
+    expect(materialSwing('4k3/8/8/8/8/8/8/R3K3 w - - 0 1', ['Kd1'])).toBe(0)
+  })
+
+  it('is positive for the mover winning a piece', () => {
+    // Knight captures a pawn: mover nets +1.
+    expect(materialSwing('4k3/8/8/8/3p4/8/2N5/4K3 w - - 0 1', ['Nxd4'])).toBe(1)
+  })
+
+  it('is positive across a multi-move line ending in a rook capture', () => {
+    expect(
+      materialSwing('4k3/3r1r2/8/8/2N5/8/8/4K3 w - - 0 1', ['Ne5', 'Kd8', 'Nxd7']),
+    ).toBeGreaterThanOrEqual(2)
   })
 })
 

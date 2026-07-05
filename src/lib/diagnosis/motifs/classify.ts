@@ -51,7 +51,7 @@ export function classifyMotif(fenBefore: string, bestLine: string[]): Motif {
   const afterKeyMove = applied.positions[0] as Chess
 
   if (isFork(afterKeyMove, moverColor)) return 'fork'
-  if (isPinOrSkewer(afterKeyMove, moverColor)) return 'pin-skewer'
+  if (isPinOrSkewer(afterKeyMove, moverColor, beforeKeyMove, keyMoveTo)) return 'pin-skewer'
   if (isDiscoveredAttack(beforeKeyMove, afterKeyMove, moverColor, keyMoveTo)) {
     return 'discovered-attack'
   }

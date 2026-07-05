@@ -7,8 +7,10 @@
 // module takes events already produced by T010 (events.ts) and T011
 // (motifs/classify.ts) and groups them; it never touches raw evals or the DB.
 
+import { Chess } from 'chess.js'
 import type { ErrorEvent, GameErrorRecord } from './events'
 import { classifyMotif, type Motif } from './motifs'
+import { PIECE_VALUES, allPieces, applyLine, opponent, type PieceType } from './motifs/board'
 import type { MaterialSignature } from './phase'
 
 /** One evidenced occurrence backing a leak — kept minimal, always auditable via gameId+ply. */
@@ -115,6 +117,56 @@ const OPENING_LEAK_MIN_GAMES = 5
 const ENDGAME_LEAK_WINP_THRESHOLD = 60
 const TILT_BASELINE_MULTIPLIER = 1.5
 
+/**
+ * Taxonomy leak #4's tactic gate: "engine best line wins >=2 pts or mates."
+ * Below this, a mistake/blunder is a positional error, not a missed tactic —
+ * it must never enter `missed-tactics:*` motif classification (M1 review B3).
+ */
+const MISSED_TACTIC_MIN_MATERIAL_SWING = 2
+
+/**
+ * Net material swing (in standard points) that the mover gains by playing
+ * the best line from `fenBefore`, computed by applying the line and diffing
+ * the mover's material-minus-opponent's-material before vs. after. This is
+ * the "material" reading of the taxonomy's "wins >=2 pts" gate (the
+ * alternative — reading the deep eval's cp swing — conflates positional
+ * compensation with material and would let purely positional lines through;
+ * material diffing is the conservative, auditable choice documented here per
+ * the task context). Returns 0 if the line is empty or fails to apply.
+ */
+export function materialSwing(fenBefore: string, bestLine: string[]): number {
+  if (bestLine.length === 0) return 0
+  let before: Chess
+  try {
+    before = new Chess(fenBefore)
+  } catch {
+    return 0
+  }
+  const moverColor = before.turn()
+  const applied = applyLine(fenBefore, bestLine)
+  if (applied.positions.length === 0) return 0
+  const finalPosition = applied.positions[applied.positions.length - 1] as Chess
+
+  const netMaterial = (position: Chess): number => {
+    const pieces = allPieces(position)
+    const mine = pieces.filter((p) => p.color === moverColor)
+    const theirs = pieces.filter((p) => p.color === opponent(moverColor))
+    const sum = (list: typeof pieces) =>
+      list.reduce((total, p) => total + PIECE_VALUES[p.type as PieceType], 0)
+    return sum(mine) - sum(theirs)
+  }
+
+  return netMaterial(finalPosition) - netMaterial(before)
+}
+
+/** Taxonomy leak #4's gate: the best line mates, or nets the mover >=2 pts of material. */
+function passesTacticGate(event: ErrorEvent): boolean {
+  if (event.bestLine.length === 0) return false
+  const applied = applyLine(event.fenBefore, event.bestLine)
+  if (applied.endsInMate) return true
+  return materialSwing(event.fenBefore, event.bestLine) >= MISSED_TACTIC_MIN_MATERIAL_SWING
+}
+
 type Hit = { game: GameLeakInput; event: ErrorEvent }
 
 /** Capped per-event score loss, per the ranking formula's `min(drop, 100 - opposing winP floor)`. */
@@ -195,12 +247,17 @@ function detectHangingPieces(games: GameLeakInput[]): LeakCandidate {
   return buildCandidate('hanging-pieces', hits, games.length)
 }
 
-/** Leak #4: missed tactics, one candidate per motif (min sample is per-motif per the taxonomy). */
+/**
+ * Leak #4: missed tactics, one candidate per motif (min sample is per-motif per the taxonomy).
+ * Gated per the taxonomy: only events whose best line mates or nets >=2 pts of material are
+ * eligible for motif classification (M1 review B3) — purely positional drops never appear here.
+ */
 function detectMissedTactics(games: GameLeakInput[]): LeakCandidate[] {
   const byMotif = new Map<Motif, Hit[]>()
   for (const game of games) {
     for (const event of game.errors.events) {
       if (event.bestLine.length === 0) continue
+      if (!passesTacticGate(event)) continue
       const motif = classifyMotif(event.fenBefore, event.bestLine)
       const list = byMotif.get(motif) ?? []
       list.push({ game, event })
