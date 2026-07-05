@@ -2,8 +2,8 @@
 id: T029
 title: Shipped pipeline→diagnosis wiring (complete GameLeakInput + final-position eval)
 phase: 3
-status: todo
-owner: ""
+status: in-progress
+owner: "implementer/sonnet/2026-07-05"
 depends_on: []
 ---
 
