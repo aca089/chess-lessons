@@ -240,6 +240,32 @@ export function isLossResult(result: string): boolean {
 }
 
 /**
+ * Estimates the game's start time (unix seconds) from its end time and moves.
+ *
+ * Chess.com only exposes `end_time`; there is no start-time field in the API
+ * response or the PGN headers this parser reads (see docs/reference/chesscom-api.md).
+ * We reconstruct elapsed wall-clock duration from the parsed per-side clocks:
+ * each move's `timeSpentSecs` (base/prior-own-clock minus resulting clock, plus
+ * increment, clamped >= 0 — see T021) is exactly the think time charged to that
+ * move, and the game's total duration is the sum of every move's think time
+ * across both sides (the clock only runs while it is that side's turn, so the
+ * two players' think times never overlap and nothing else consumes wall-clock
+ * time in this model). `startTime = endTime - sum(timeSpentSecs)`.
+ *
+ * Precision: this is an *estimate*, not exact — it ignores server-side
+ * lag/latency between moves (time the clock isn't visibly running but the
+ * wall clock still is), so it under-estimates true elapsed time and therefore
+ * over-estimates start time (i.e. biases toward "started later," the
+ * conservative direction for a "started soon after a loss" tilt test — it
+ * will not over-flag tilt due to this bias). Precision is bounded by the
+ * 0.1s clock-comment resolution.
+ */
+export function estimateGameStartTime(game: Game): number {
+  const elapsedSecs = game.moves.reduce((sum, m) => sum + m.timeSpentSecs, 0)
+  return game.endTime - elapsedSecs
+}
+
+/**
  * Builds the game-level record consumed by leak aggregation: events plus the
  * conversion/tilt context. `previousGameEndTime` and `previousGameWasLoss`
  * let the caller (which knows the player's full, time-ordered game history)
@@ -252,10 +278,11 @@ export function buildGameErrorRecord(
   previousLoss?: { endTime: number },
 ): GameErrorRecord {
   const events = extractErrorEvents(game, username, evals)
+  const startTime = estimateGameStartTime(game)
   const startedWithinMinutesOfPreviousLoss =
     previousLoss !== undefined &&
-    (game.endTime - previousLoss.endTime) / 60 < TILT_WINDOW_MINUTES &&
-    game.endTime - previousLoss.endTime >= 0
+    (startTime - previousLoss.endTime) / 60 < TILT_WINDOW_MINUTES &&
+    startTime - previousLoss.endTime >= 0
 
   return {
     gameId: game.id,
