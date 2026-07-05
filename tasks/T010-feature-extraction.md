@@ -2,8 +2,8 @@
 id: T010
 title: Per-game error event extraction
 phase: 3
-status: todo
-owner: ""
+status: in-progress
+owner: "implementer/sonnet/2026-07-05"
 depends_on: [T008]
 ---
 
