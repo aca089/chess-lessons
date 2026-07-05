@@ -38,3 +38,17 @@ During T001 a duplicate/nested agent race occurred: a subagent spawned an unauth
 ### 2026-07-05 · T001 · npm cache corruption on this machine
 
 `%LOCALAPPDATA%\npm-cache` was corrupted (tarball-corruption warnings, `ENOTEMPTY` on clean, esbuild postinstall failure). npm now points at `npm-cache-fresh` via `npm config set cache`. If installs fail with tarball warnings, check `npm config get cache`. Details in T001 completion notes.
+
+### 2026-07-05 · orchestration · runaway subagent processes (post-mortem by orchestrator)
+
+During the wave-2 parallel dispatch (T002/T003/T004/T005/T007), a session-limit interruption left ~24 stray git worktrees behind, 5 of them still held by live background `claude` processes that never received a stop signal (pre-dating the implementer hardening above, so some had spawned nested agents). Confirmed via `git merge-base --is-ancestor` that only one stray claim commit (T005) had actually merged into `main` — harmless metadata, left in place rather than rewriting history. Resolved by killing the 5 leftover processes (confirmed via OS process check before terminating), force-removing their now-unlocked worktrees and branches, and restoring main's working tree (uncommitted dependency-install noise) to match committed state. Also added a vitest `exclude` for `.claude/worktrees/**` (see chore commit) since the default test glob was picking up every worktree's copy of `sample.test.ts`, inflating `npm run check` output non-deterministically as worktrees come and go.
+
+### 2026-07-04 · T002 · implementer/sonnet
+
+On Windows (and macOS, both case-insensitive filesystems), `src/App.tsx` importing
+the barrel `./app` (resolving to `src/app/index.ts`) triggers `tsc` error TS1149
+("File name differs from already included file name only in casing") because
+`App.tsx` and the `app/` directory collide case-insensitively. Fix: same-directory
+imports that would otherwise resolve through a differently-cased sibling should
+import the specific file directly (e.g. `./app/routes`) instead of the barrel.
+Imports of `../app` (the barrel) from *other* directories are unaffected.
