@@ -5,3 +5,4 @@
 export * from './winprob'
 export * from './phase'
 export * from './events'
+export * from './motifs'
