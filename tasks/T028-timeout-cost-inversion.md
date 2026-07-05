@@ -2,8 +2,8 @@
 id: T028
 title: Fix leak #2 timeout cost inversion; correct ADR-0007's leak-2 paragraph
 phase: 3
-status: todo
-owner: ""
+status: in-progress
+owner: "implementer/sonnet/2026-07-05"
 depends_on: []
 ---
 
