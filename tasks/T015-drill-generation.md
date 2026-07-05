@@ -2,8 +2,8 @@
 id: T015
 title: Drill generation from mistakes
 phase: 5
-status: todo
-owner: ""
+status: in-progress
+owner: "implementer/sonnet/2026-07-05"
 depends_on: [T012]
 ---
 
