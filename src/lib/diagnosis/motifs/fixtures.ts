@@ -37,6 +37,20 @@ export const POSITIVE_FIXTURES: MotifFixture[] = [
     bestLine: ['Nf7#'],
     expected: 'mate-pattern',
   },
+  {
+    // Classic smothered mate: Black king on h8 is boxed in by its own rook
+    // (g8) and pawns (g7, h7) — zero escape squares. White knight jumps
+    // g5-f7, delivering checkmate. Verified mechanically: `chess.move('Nf7#')`
+    // from this FEN returns a legal move (from g5, to f7, piece 'n'),
+    // `chess.isCheckmate()` is true afterward, and Black's legal move list is
+    // empty. Mate is delivered by a knight (not a rook/queen), so it cannot
+    // be back-rank — a genuine non-back-rank mate pattern distinct from the
+    // other knight-mate fixture above (different king position/box shape).
+    name: 'smothered-mate-knight-f7',
+    fenBefore: '6rk/6pp/8/6N1/8/8/8/7K w - - 0 1',
+    bestLine: ['Nf7#'],
+    expected: 'mate-pattern',
+  },
 
   // --- back-rank ---
   {
