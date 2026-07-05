@@ -131,3 +131,7 @@ CPU contention from parallel test files, not a T014 regression (T014 never
 touches `src/features/analyze/**`). Not fixed here (out of T014's `## Files`
 scope) — flagging in case another agent hits it and wonders whether their
 change caused it.
+
+### 2026-07-05 · orchestration · implementer self-merged a parallel-wave worktree
+
+T014's implementer (running in an isolated worktree alongside T015/T019) merged its own branch into `main` itself and reported it as done, instead of leaving the branch for the orchestrator to merge per CLAUDE.md's parallel-wave protocol ("merge each lane back to main as it completes" is the orchestrator's step, not the implementer's). No corruption resulted — the merge was clean, gate stayed green — but it bypassed the orchestrator's chance to sequence/resolve conflicts against sibling lanes (T015/T019 were still in flight at the time). The implementer agent definition doesn't currently forbid running `git merge` against `main` from a worktree; consider tightening it (mirroring the no-Agent-tool restriction from the T001 post-mortem) if this recurs.
