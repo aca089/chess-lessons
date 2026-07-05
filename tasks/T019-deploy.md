@@ -2,8 +2,8 @@
 id: T019
 title: Deployment with COOP/COEP headers
 phase: 6
-status: todo
-owner: ""
+status: in-progress
+owner: implementer/sonnet/2026-07-05
 depends_on: [T013]
 ---
 
