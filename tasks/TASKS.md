@@ -12,7 +12,7 @@ Keep in sync with task-file frontmatter. Statuses: `todo` · `in-progress` · `b
 | [T006](T006-onboarding-screen.md) | Onboarding screen and game import | 1 | done | implementer/sonnet/2026-07-05 | T002, T003, T004, T005 |
 | [T007](T007-engine-worker.md) | Stockfish WASM engine worker | 2 | done | implementer/sonnet/2026-07-04 | T001 |
 | [T008](T008-analysis-pipeline.md) | Two-pass analysis pipeline | 2 | done | implementer/sonnet/2026-07-05 | T004, T005, T007 |
-| [T009](T009-analysis-progress-ui.md) | Analysis progress screen | 2 | todo | | T006, T008 |
+| [T009](T009-analysis-progress-ui.md) | Analysis progress screen | 2 | done | implementer/sonnet/2026-07-05 | T006, T008 |
 | [T010](T010-feature-extraction.md) | Per-game error event extraction | 3 | done | implementer/sonnet/2026-07-05 | T008 |
 | [T011](T011-motif-classifier.md) | Tactical motif classifier | 3 | todo | | T010 |
 | [T012](T012-leak-aggregation.md) | Leak aggregation and ranking | 3 | todo | | T010, T011 |
