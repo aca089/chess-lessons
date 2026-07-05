@@ -117,3 +117,17 @@ test directly against the main checkout (`C:/Users/atulc/Documents/chess`, real
 reproduce on `main`. All other 9 test files (77 tests) pass in the worktree;
 `npm run typecheck`, `npm run lint`, and `npm run build` are all clean there too. Not
 fixed here (out of T006's `## Files` scope); no action needed on `main`.
+
+### 2026-07-05 · T014 · implementer/sonnet · flaky analyze test under full-suite load
+
+`src/features/analyze/index.test.tsx`'s "leaving mid-analysis... resumes from
+persisted progress" test occasionally times out (`waitFor` on "1 of 2 games
+analyzed") when run as part of the full `npm run test:run`/`npm run check`
+suite, but passes reliably (5/5) every time when run in isolation
+(`npx vitest run src/features/analyze/index.test.tsx`). Reproduced once during
+T014's gate run, immediately green on re-run of the full suite afterward with
+no code changes in between. Looks like a `waitFor` timing margin issue under
+CPU contention from parallel test files, not a T014 regression (T014 never
+touches `src/features/analyze/**`). Not fixed here (out of T014's `## Files`
+scope) — flagging in case another agent hits it and wonders whether their
+change caused it.
