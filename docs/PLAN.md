@@ -45,4 +45,5 @@ Diagnosis before report UI (phases 3 before 4) because M1 is the riskiest bet: i
 ## Status
 
 - Phases 0–3 (T001–T012) implemented (2026-07-04/05).
-- **M1 review (2026-07-05): NEEDS WORK** — [docs/reviews/M1-review-2026-07-05.md](reviews/M1-review-2026-07-05.md). Phase 4 is gated until follow-ups T021, T022, T023, and T027 (re-validation) are done; T024–T026 are non-gating majors that must land before M2. T025 contains a proposed-ADR decision for the user (scoring of game-level leaks).
+- M1 review (2026-07-05): NEEDS WORK — [docs/reviews/M1-review-2026-07-05.md](reviews/M1-review-2026-07-05.md). Resolved: follow-ups T021–T027 all landed and were verified by the re-review below.
+- **M1 re-review (2026-07-05): APPROVED WITH FOLLOW-UPS** — [docs/reviews/M1-re-review-2026-07-05.md](reviews/M1-re-review-2026-07-05.md). All original blockers/majors verified fixed against the code and re-validated on real data. Phase 4 may start, but T013 should land after (or coordinate with) T029 (pipeline→diagnosis wiring); T028 (leak #2 timeout cost inversion + ADR-0007 correction) must land before M2. User decision still pending: ADR-0007 acceptance (after T028's correction).
