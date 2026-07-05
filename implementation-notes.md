@@ -135,3 +135,18 @@ change caused it.
 ### 2026-07-05 · orchestration · implementer self-merged a parallel-wave worktree
 
 T014's implementer (running in an isolated worktree alongside T015/T019) merged its own branch into `main` itself and reported it as done, instead of leaving the branch for the orchestrator to merge per CLAUDE.md's parallel-wave protocol ("merge each lane back to main as it completes" is the orchestrator's step, not the implementer's). No corruption resulted — the merge was clean, gate stayed green — but it bypassed the orchestrator's chance to sequence/resolve conflicts against sibling lanes (T015/T019 were still in flight at the time). The implementer agent definition doesn't currently forbid running `git merge` against `main` from a worktree; consider tightening it (mirroring the no-Agent-tool restriction from the T001 post-mortem) if this recurs.
+
+### 2026-07-05 · T019 · implementer/sonnet · Netlify deploy requires human credentials
+
+T019 (deploy with COOP/COEP headers, primary host Netlify per product-owner decision) cannot be
+finished end-to-end by an agent in this sandbox: `npx netlify login`/`init`/`deploy` all require
+either interactive browser OAuth or a personal access token tied to a real Netlify account, neither
+of which exists here. Everything else is done and committed: `netlify.toml`, `public/_headers`
+(COOP/COEP + immutable asset caching), `docs/deployment.md` (portable requirements + Netlify/
+Cloudflare Pages/Vercel/GitHub Pages recipes), README updates, the no-header fallback verified
+locally via `vite preview` (confirmed absent COOP/COEP headers, app still runs, single-thread
+Stockfish fallback exercised), and a local Lighthouse mobile run on the onboard screen scoring
+96/100. Task set to `blocked` rather than `done`; manual steps for the product owner are spelled
+out in `tasks/T019-deploy.md` under `## Blocked` and in `docs/deployment.md`. Not a spec deviation
+(no ADR/threshold conflict) — a genuine external-credential blocker, so no ADR was written; this is
+purely a gotcha for whoever picks this back up.
