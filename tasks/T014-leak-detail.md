@@ -2,8 +2,8 @@
 id: T014
 title: Leak detail with evidence positions
 phase: 4
-status: todo
-owner: ""
+status: in-progress
+owner: "implementer/sonnet/2026-07-05"
 depends_on: [T013]
 ---
 
