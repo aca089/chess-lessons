@@ -44,6 +44,28 @@ Everything smaller: log it here and continue.
   than end-to-end (e.g. a line that wins material then gives it back), revisit `materialSwing`'s
   "final position only" comparison.
 
+### 2026-07-05 · T023 · implementer/sonnet
+
+- **Expected:** the taxonomy leaves leak #3's "undefended/underdefended" wording open to a precise
+  formula, and doesn't explicitly state whether a hanging-piece blunder can also appear under leak
+  #4's `missed-tactics:material-capture` bucket.
+- **Found:** the task context asked for a specific disjointness decision and flagged that the
+  taxonomy might need clarifying if ambiguous.
+- **Did:** implemented leak #3 (`isHangingPieceCapture` in `leaks.ts`) directly on `fenBefore` +
+  best line: (1) the key move (best line's first move) must be a capture; (2) the captured piece's
+  own value must be >=3 pts; (3) undefended (no recapture available to the victim's side at
+  `fenBefore`) or underdefended (a recapture exists, but victim value minus the mover's own
+  attacking piece's value is still >=3 pts net — the defender is too weak to make the trade even).
+  For disjointness: leak #3 is checked first and any event it claims is excluded from leak #4's
+  motif pool (`isHangingPieceEvent` guard in `detectMissedTactics`) — the spec-faithful reading
+  from the task context, "a hanging-piece blunder is leak #3, not also a leak-#4 motif row." No new
+  numeric threshold was introduced (3pts is the taxonomy's own number for leak #3), and the
+  disjointness rule is a wording clarification of "counted once", not a new threshold — no ADR
+  needed.
+- **Follow-up:** none. If a future spec revision wants a hanging-piece blunder to *also* count
+  toward leak #4 (e.g. for motif-specific coaching copy), that would need an explicit taxonomy
+  change, not a code-only fix, since it reverses this disjointness reading.
+
 ## Gotchas and environment notes
 
 Non-deviation observations worth sharing across agents and vendors — flaky tooling, API quirks not yet in the reference docs, Windows-specific issues. Same append-only rule.

@@ -125,6 +125,11 @@ const TILT_BASELINE_MULTIPLIER = 1.5
 const MISSED_TACTIC_MIN_MATERIAL_SWING = 2
 
 /**
+ * Taxonomy leak #3's material gate: "best reply wins a piece (>=3 pts)".
+ */
+const HANGING_PIECE_MIN_VALUE = 3
+
+/**
  * Net material swing (in standard points) that the mover gains by playing
  * the best line from `fenBefore`, computed by applying the line and diffing
  * the mover's material-minus-opponent's-material before vs. after. This is
@@ -165,6 +170,66 @@ function passesTacticGate(event: ErrorEvent): boolean {
   const applied = applyLine(event.fenBefore, event.bestLine)
   if (applied.endsInMate) return true
   return materialSwing(event.fenBefore, event.bestLine) >= MISSED_TACTIC_MIN_MATERIAL_SWING
+}
+
+/**
+ * Taxonomy leak #3's actual detection rule: "blunder where best reply wins a
+ * piece (>=3 pts) with a single capture of an undefended/underdefended
+ * piece." Checked directly on the position + best line rather than proxied
+ * through the motif classifier's fallback bucket (M1 review Major M1):
+ *
+ * 1. The key move (best line's first move) must be a capture.
+ * 2. The captured piece's own value must be >=3 pts (a minor piece or more) —
+ *    "wins a piece", not a pawn.
+ * 3. The victim must be undefended (no recapture at all available to the
+ *    victim's side at `fenBefore`) or underdefended (some recapture exists,
+ *    but even after the cheapest such recapture the mover still nets >=3 pts
+ *    — i.e. the defender is too weak/absent to make the trade even).
+ *
+ * This intentionally does not require the rest of the best line to be a
+ * "single move" — engines report full continuations (e.g. a forced
+ * recapture sequence) even for a plain hanging piece — only that the *win*
+ * is realized by one capture, not a multi-move maneuver (fork, discovered
+ * attack, etc.) that only nets material several moves later.
+ */
+export function isHangingPieceCapture(fenBefore: string, bestLine: string[]): boolean {
+  if (bestLine.length === 0) return false
+  let before: Chess
+  try {
+    before = new Chess(fenBefore)
+  } catch {
+    return false
+  }
+  const moverColor = before.turn()
+  const victimColor = opponent(moverColor)
+
+  let applier: Chess
+  let keyMove
+  try {
+    applier = new Chess(fenBefore)
+    keyMove = applier.move(bestLine[0] as string)
+  } catch {
+    return false
+  }
+  if (!keyMove.captured) return false // rule #1: must be a capture
+
+  const victimValue = PIECE_VALUES[keyMove.captured as PieceType]
+  if (victimValue < HANGING_PIECE_MIN_VALUE) return false // rule #2: >=3 pts
+
+  // Rule #3: undefended or underdefended, checked at fenBefore (before the
+  // capture happens) — "does the victim's side have any recapture on this
+  // square?"
+  const defenders = before.attackers(keyMove.to, victimColor)
+  if (defenders.length === 0) return true // undefended: outright win, no recapture at all
+
+  // Underdefended: a recapture exists, but after it the mover still nets
+  // >=3 pts overall — captured victim (value V) minus the mover's own piece
+  // (value A) lost to the cheapest recapture. A defender can only make the
+  // trade even/favorable if it's at least as valuable as the mover's
+  // attacking piece; the taxonomy's "underdefended" reading is that even the
+  // best available recapture still leaves the mover >=3 pts ahead.
+  const attackerValue = PIECE_VALUES[keyMove.piece as PieceType]
+  return victimValue - attackerValue >= HANGING_PIECE_MIN_VALUE
 }
 
 type Hit = { game: GameLeakInput; event: ErrorEvent }
@@ -228,29 +293,42 @@ function detectTimePressureErrors(games: GameLeakInput[]): LeakCandidate {
 }
 
 /**
- * Leak #3: blunder where the best reply (deep-pass line) is classified as a
- * `material-capture` motif — the classifier's fallback bucket for anything
- * that isn't a sharper tactic, which is exactly "just hung a piece" for a
- * single-capture refutation of an undefended/underdefended piece.
+ * Leak #3: blunder where the best reply wins a piece (>=3 pts) via a single
+ * capture of an undefended/underdefended piece, checked directly against the
+ * spec (`isHangingPieceCapture`) rather than proxied through the motif
+ * classifier's fallback bucket (M1 review Major M1).
+ *
+ * Disjointness with leak #4 (spec-faithful reading, per this task's context:
+ * a hanging-piece blunder is leak #3, *not also* a `missed-tactics:*` motif
+ * row): this check runs first and any event it claims is excluded from
+ * `detectMissedTactics` below, so no event id can appear in both leaks. This
+ * also matches the classifier's own fallback semantics — a plain hung piece
+ * is exactly the "material-capture" case leak #4 would otherwise bucket it
+ * into, so removing it from #4's pool double-counts nothing.
  */
 function detectHangingPieces(games: GameLeakInput[]): LeakCandidate {
   const hits: Hit[] = []
   for (const game of games) {
     for (const event of game.errors.events) {
       if (event.grade !== 'blunder') continue
-      if (event.bestLine.length === 0) continue
-      const motif = classifyMotif(event.fenBefore, event.bestLine)
-      if (motif !== 'material-capture') continue
+      if (!isHangingPieceCapture(event.fenBefore, event.bestLine)) continue
       hits.push({ game, event })
     }
   }
   return buildCandidate('hanging-pieces', hits, games.length)
 }
 
+/** True if this event was claimed by leak #3 (hanging pieces) — used to keep leak #3/#4 disjoint. */
+function isHangingPieceEvent(event: ErrorEvent): boolean {
+  return event.grade === 'blunder' && isHangingPieceCapture(event.fenBefore, event.bestLine)
+}
+
 /**
  * Leak #4: missed tactics, one candidate per motif (min sample is per-motif per the taxonomy).
  * Gated per the taxonomy: only events whose best line mates or nets >=2 pts of material are
  * eligible for motif classification (M1 review B3) — purely positional drops never appear here.
+ * Also excludes any event already claimed by leak #3 (hanging pieces) so an event counts toward
+ * at most one of the two leaks (M1 review Major M1 / this task).
  */
 function detectMissedTactics(games: GameLeakInput[]): LeakCandidate[] {
   const byMotif = new Map<Motif, Hit[]>()
@@ -258,6 +336,7 @@ function detectMissedTactics(games: GameLeakInput[]): LeakCandidate[] {
     for (const event of game.errors.events) {
       if (event.bestLine.length === 0) continue
       if (!passesTacticGate(event)) continue
+      if (isHangingPieceEvent(event)) continue
       const motif = classifyMotif(event.fenBefore, event.bestLine)
       const list = byMotif.get(motif) ?? []
       list.push({ game, event })
