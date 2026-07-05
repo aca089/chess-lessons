@@ -8,7 +8,7 @@ Keep in sync with task-file frontmatter. Statuses: `todo` · `in-progress` · `b
 | [T002](T002-app-shell.md) | App shell, routing, responsive layout | 0 | todo | | T001 |
 | [T003](T003-chesscom-api-client.md) | Chess.com API client | 1 | todo | | T001 |
 | [T004](T004-pgn-parser.md) | PGN parser with clock extraction | 1 | todo | | T001 |
-| [T005](T005-persistence-layer.md) | IndexedDB persistence layer | 1 | in-progress | implementer/sonnet/2026-07-04 | T001 |
+| [T005](T005-persistence-layer.md) | IndexedDB persistence layer | 1 | done | implementer/sonnet/2026-07-04 | T001 |
 | [T006](T006-onboarding-screen.md) | Onboarding screen and game import | 1 | todo | | T002, T003, T004, T005 |
 | [T007](T007-engine-worker.md) | Stockfish WASM engine worker | 2 | todo | | T001 |
 | [T008](T008-analysis-pipeline.md) | Two-pass analysis pipeline | 2 | todo | | T004, T005, T007 |
