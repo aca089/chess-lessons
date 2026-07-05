@@ -1,0 +1,353 @@
+// Leak detection: turns per-game error events into raw leak candidates for
+// all 8 taxonomy leak types. No React/DB imports (see AGENTS.md).
+//
+// Detection rules and min-sample gates are the contract in
+// docs/reference/diagnosis-taxonomy.md's "Leak types (v1)" table — do not
+// change thresholds here without a proposed ADR. Aggregation only: this
+// module takes events already produced by T010 (events.ts) and T011
+// (motifs/classify.ts) and groups them; it never touches raw evals or the DB.
+
+import type { ErrorEvent, GameErrorRecord } from './events'
+import { classifyMotif, type Motif } from './motifs'
+import type { MaterialSignature } from './phase'
+
+/** One evidenced occurrence backing a leak — kept minimal, always auditable via gameId+ply. */
+export interface LeakEvidence {
+  gameId: string
+  ply: number
+  [key: string]: unknown
+}
+
+/** The 8 taxonomy leak types (v1), plus one row per motif for leak #4 and per grouping key for #6/#7. */
+export type LeakType =
+  | 'fast-move-blunders'
+  | 'time-pressure-errors'
+  | 'hanging-pieces'
+  | `missed-tactics:${Motif}`
+  | 'conversion-failure'
+  | `opening-leak:${string}`
+  | `endgame-leak:${MaterialSignature}`
+  | 'tilt'
+
+/** Base taxonomy leak number (1-8) a `LeakType` belongs to — drives Elo-cost weighting/band-weights. */
+export function baseLeakNumber(leakType: LeakType): number {
+  if (leakType === 'fast-move-blunders') return 1
+  if (leakType === 'time-pressure-errors') return 2
+  if (leakType === 'hanging-pieces') return 3
+  if (leakType.startsWith('missed-tactics:')) return 4
+  if (leakType === 'conversion-failure') return 5
+  if (leakType.startsWith('opening-leak:')) return 6
+  if (leakType.startsWith('endgame-leak:')) return 7
+  return 8
+}
+
+/**
+ * Whether a leak type's min-sample gate (docs/reference/diagnosis-taxonomy.md) counts events
+ * or games affected. Leaks 5, 6, 7 gate on games; leak 8 gates on game-pairs (also `gamesAffected`
+ * here, one row per tilted game); leaks 1-4 gate on raw event count.
+ */
+function sampleUnitIsGames(baseNum: number): boolean {
+  return baseNum >= 5
+}
+
+/** Min sample (events for #1-4, games/game-pairs for #5-8) per taxonomy table. */
+export const MIN_SAMPLE: Record<number, number> = {
+  1: 5,
+  2: 5,
+  3: 5,
+  4: 4,
+  5: 4,
+  6: 5,
+  7: 4,
+  8: 8,
+}
+
+/** A raw leak candidate before ranking/confidence — the aggregation output this module produces. */
+export interface LeakCandidate {
+  leakType: LeakType
+  events: LeakEvidence[]
+  gamesAffected: number
+  /** Sum of capped win-probability-point losses attributable to this leak (rank.ts turns this into Elo cost). */
+  pointsLost: number
+  /** Total games in the player's analyzed set — the ranking denominator (taxonomy's `totalGames`). */
+  totalGames: number
+  /** The taxonomy min-sample count for this leak's base type. */
+  minSample: number
+  /** The count that gates against `minSample` — events for leaks 1-4, games for leaks 5-8. */
+  sampleSize: number
+  earliestEndTime: number
+  latestEndTime: number
+}
+
+/** Per-game context leak detection needs beyond the error events themselves. */
+export interface GameLeakInput {
+  gameId: string
+  endTime: number
+  /** ECO code (full, e.g. "C50"); undefined if the game had none. */
+  eco?: string
+  /** Base time in seconds for the player's clock (taxonomy's "% of base time" checks). */
+  baseSecs: number
+  /** True if this game's `result` is a timeout loss (taxonomy leak #2's "losses on time" clause). */
+  lostOnTime: boolean
+  /** The player's own winP just before losing on time (only meaningful when `lostOnTime`). */
+  winPBeforeTimeout?: number
+  /**
+   * Player's own winP just after the opening window (ply ~20), for leak #6's "avg winP at ply
+   * 20" signal — supplied by the caller, which has access to raw per-ply evals (this module
+   * only sees already-extracted events, per T010's "caller wires it" contract).
+   */
+  winPAtPly20?: number
+  /**
+   * Player's own winP at the moment the endgame phase began (first endgame-phase ply, before any
+   * mistake), for leak #7's "endgame entered with winP >= 60" gate — same caller-supplied
+   * pattern as `winPAtPly20`, since raw per-ply evals live outside this module's scope.
+   */
+  winPAtEndgameEntry?: number
+  errors: GameErrorRecord
+}
+
+const FAST_MOVE_SECS = 10
+const FAST_MOVE_CLOCK_FRACTION = 0.25
+const TIME_PRESSURE_CLOCK_FRACTION = 0.1
+const OPENING_LEAK_WINP_THRESHOLD = 40
+const OPENING_LEAK_SCORE_THRESHOLD = 0.3
+const OPENING_LEAK_MIN_GAMES = 5
+const ENDGAME_LEAK_WINP_THRESHOLD = 60
+const TILT_BASELINE_MULTIPLIER = 1.5
+
+type Hit = { game: GameLeakInput; event: ErrorEvent }
+
+/** Capped per-event score loss, per the ranking formula's `min(drop, 100 - opposing winP floor)`. */
+function cappedPointsLost(event: ErrorEvent): number {
+  // "Opposing winP floor" = 0 in the absence of a lower bound signal beyond the drop itself;
+  // the cap only matters when a drop would push the score below what's mathematically possible.
+  return Math.min(event.drop, 100)
+}
+
+/** A placeholder event for game-level leaks (5, 6, 7, 8) that have no single offending ply. */
+function gameLevelEvent(gameId: string, ply: number, drop: number, phase: ErrorEvent['phase']): ErrorEvent {
+  return {
+    gameId,
+    ply,
+    fenBefore: '',
+    userMove: '',
+    bestLine: [],
+    drop,
+    grade: 'blunder',
+    phase,
+    clockBefore: 0,
+    timeSpent: 0,
+  }
+}
+
+/** Leak #1: blunder played in <10s with clockBefore > 25% of base time (not yet in time pressure). */
+function detectFastMoveBlunders(games: GameLeakInput[]): LeakCandidate {
+  const hits: Hit[] = []
+  for (const game of games) {
+    for (const event of game.errors.events) {
+      if (event.grade !== 'blunder') continue
+      if (event.timeSpent >= FAST_MOVE_SECS) continue
+      if (event.clockBefore <= game.baseSecs * FAST_MOVE_CLOCK_FRACTION) continue
+      hits.push({ game, event })
+    }
+  }
+  return buildCandidate('fast-move-blunders', hits, games.length)
+}
+
+/** Leak #2: mistake+ with clockBefore < 10% of base time, plus timeouts from winP >= 50 positions. */
+function detectTimePressureErrors(games: GameLeakInput[]): LeakCandidate {
+  const hits: Hit[] = []
+  for (const game of games) {
+    for (const event of game.errors.events) {
+      if (event.clockBefore < game.baseSecs * TIME_PRESSURE_CLOCK_FRACTION) {
+        hits.push({ game, event })
+      }
+    }
+    if (game.lostOnTime && (game.winPBeforeTimeout ?? 0) >= 50) {
+      const lastPly =
+        game.errors.events.length > 0 ? Math.max(...game.errors.events.map((e) => e.ply)) : 0
+      hits.push({
+        game,
+        event: gameLevelEvent(game.gameId, lastPly, 100 - (game.winPBeforeTimeout ?? 0), 'middlegame'),
+      })
+    }
+  }
+  return buildCandidate('time-pressure-errors', hits, games.length)
+}
+
+/**
+ * Leak #3: blunder where the best reply (deep-pass line) is classified as a
+ * `material-capture` motif — the classifier's fallback bucket for anything
+ * that isn't a sharper tactic, which is exactly "just hung a piece" for a
+ * single-capture refutation of an undefended/underdefended piece.
+ */
+function detectHangingPieces(games: GameLeakInput[]): LeakCandidate {
+  const hits: Hit[] = []
+  for (const game of games) {
+    for (const event of game.errors.events) {
+      if (event.grade !== 'blunder') continue
+      if (event.bestLine.length === 0) continue
+      const motif = classifyMotif(event.fenBefore, event.bestLine)
+      if (motif !== 'material-capture') continue
+      hits.push({ game, event })
+    }
+  }
+  return buildCandidate('hanging-pieces', hits, games.length)
+}
+
+/** Leak #4: missed tactics, one candidate per motif (min sample is per-motif per the taxonomy). */
+function detectMissedTactics(games: GameLeakInput[]): LeakCandidate[] {
+  const byMotif = new Map<Motif, Hit[]>()
+  for (const game of games) {
+    for (const event of game.errors.events) {
+      if (event.bestLine.length === 0) continue
+      const motif = classifyMotif(event.fenBefore, event.bestLine)
+      const list = byMotif.get(motif) ?? []
+      list.push({ game, event })
+      byMotif.set(motif, list)
+    }
+  }
+  const candidates: LeakCandidate[] = []
+  for (const [motif, hits] of byMotif) {
+    candidates.push(buildCandidate(`missed-tactics:${motif}`, hits, games.length))
+  }
+  return candidates
+}
+
+/** Leak #5: game reached winP >= 85 sustained but result wasn't a win. */
+function detectConversionFailure(games: GameLeakInput[]): LeakCandidate {
+  const hits: Hit[] = []
+  for (const game of games) {
+    if (!game.errors.reachedWinning) continue
+    if (game.errors.result === 'win') continue
+    // No single ply is "the" failure event; anchor evidence on the game's last event
+    // (or ply 0 if the game had none) so the leak is still auditable via gameId.
+    const anchorPly =
+      game.errors.events.length > 0 ? Math.max(...game.errors.events.map((e) => e.ply)) : 0
+    hits.push({ game, event: gameLevelEvent(game.gameId, anchorPly, 0, 'middlegame') })
+  }
+  return buildCandidate('conversion-failure', hits, games.length)
+}
+
+/** Leak #6: ECO family (first 3 chars) with >=5 games AND (avg winP at ply 20 <= 40 OR score <= 30%). */
+function detectOpeningLeaks(games: GameLeakInput[]): LeakCandidate[] {
+  const byFamily = new Map<string, GameLeakInput[]>()
+  for (const game of games) {
+    if (!game.eco) continue
+    const family = game.eco.slice(0, 3)
+    const list = byFamily.get(family) ?? []
+    list.push(game)
+    byFamily.set(family, list)
+  }
+
+  const candidates: LeakCandidate[] = []
+  for (const [family, familyGames] of byFamily) {
+    if (familyGames.length < OPENING_LEAK_MIN_GAMES) continue
+
+    const winPs = familyGames.map((g) => g.winPAtPly20).filter((w): w is number => w !== undefined)
+    const avgWinPAt20 = winPs.length > 0 ? winPs.reduce((a, b) => a + b, 0) / winPs.length : undefined
+    const wins = familyGames.filter((g) => g.errors.result === 'win').length
+    const score = wins / familyGames.length
+
+    const triggered =
+      (avgWinPAt20 !== undefined && avgWinPAt20 <= OPENING_LEAK_WINP_THRESHOLD) ||
+      score <= OPENING_LEAK_SCORE_THRESHOLD
+    if (!triggered) continue
+
+    const hits = familyGames.map((g) => ({ game: g, event: gameLevelEvent(g.gameId, 20, 0, 'opening') }))
+    candidates.push(buildCandidate(`opening-leak:${family}`, hits, games.length))
+  }
+  return candidates
+}
+
+/** Leak #7: endgame entered with winP >= 60 but game not won, grouped by material signature. */
+function detectEndgameLeaks(games: GameLeakInput[]): LeakCandidate[] {
+  const bySignature = new Map<MaterialSignature, Hit[]>()
+  for (const game of games) {
+    if (game.errors.result === 'win') continue
+    const endgameEvents = game.errors.events.filter((e) => e.phase === 'endgame' && e.materialSignature)
+    if (endgameEvents.length === 0) continue
+
+    // "Entered with winP >= 60": the player's own winP right as the endgame phase began, before
+    // any mistake ate into it (caller-supplied; see `winPAtEndgameEntry`'s doc comment). Games
+    // without that signal are conservatively excluded rather than guessed at.
+    if (game.winPAtEndgameEntry === undefined) continue
+    if (game.winPAtEndgameEntry < ENDGAME_LEAK_WINP_THRESHOLD) continue
+
+    for (const event of endgameEvents) {
+      const sig = event.materialSignature as MaterialSignature
+      const list = bySignature.get(sig) ?? []
+      list.push({ game, event })
+      bySignature.set(sig, list)
+    }
+  }
+
+  const candidates: LeakCandidate[] = []
+  for (const [signature, hits] of bySignature) {
+    candidates.push(buildCandidate(`endgame-leak:${signature}`, hits, games.length))
+  }
+  return candidates
+}
+
+/** Leak #8: games started <10min after a loss have avg winP-drop/move >= 1.5x baseline. */
+function detectTilt(games: GameLeakInput[], baselineDropPerMove: number): LeakCandidate {
+  const hits: Hit[] = []
+  if (baselineDropPerMove > 0) {
+    for (const game of games) {
+      if (!game.errors.startedWithinMinutesOfPreviousLoss) continue
+      if (game.errors.acplEquivalent < baselineDropPerMove * TILT_BASELINE_MULTIPLIER) continue
+      hits.push({ game, event: gameLevelEvent(game.gameId, 0, game.errors.acplEquivalent, 'opening') })
+    }
+  }
+  // Taxonomy min sample for tilt is "8 game pairs" — each hit here is one such pair
+  // (the tilted game plus the preceding loss that triggered the window).
+  return buildCandidate('tilt', hits, games.length)
+}
+
+function buildCandidate(leakType: LeakType, hits: Hit[], totalGames: number): LeakCandidate {
+  const baseNum = baseLeakNumber(leakType)
+  const minSample = MIN_SAMPLE[baseNum] ?? 5
+  const gamesAffected = new Set(hits.map((h) => h.game.gameId)).size
+  const pointsLost = hits.reduce((sum, h) => sum + cappedPointsLost(h.event), 0)
+  const endTimes = hits.map((h) => h.game.endTime)
+  const range =
+    endTimes.length > 0
+      ? { earliestEndTime: Math.min(...endTimes), latestEndTime: Math.max(...endTimes) }
+      : { earliestEndTime: 0, latestEndTime: 0 }
+
+  return {
+    leakType,
+    events: hits.map((h) => ({ gameId: h.event.gameId, ply: h.event.ply })),
+    gamesAffected,
+    pointsLost,
+    totalGames,
+    minSample,
+    sampleSize: sampleUnitIsGames(baseNum) ? gamesAffected : hits.length,
+    ...range,
+  }
+}
+
+/**
+ * Computes the player's baseline avg winP-drop-per-move across all games not
+ * flagged as tilt-window games (taxonomy leak #8's "player's baseline").
+ */
+export function computeBaselineDropPerMove(games: GameLeakInput[]): number {
+  const nonTilt = games.filter((g) => !g.errors.startedWithinMinutesOfPreviousLoss)
+  if (nonTilt.length === 0) return 0
+  return nonTilt.reduce((sum, g) => sum + g.errors.acplEquivalent, 0) / nonTilt.length
+}
+
+/** Detects every taxonomy leak type (v1) from the player's full analyzed game set. */
+export function detectLeaks(games: GameLeakInput[]): LeakCandidate[] {
+  const baseline = computeBaselineDropPerMove(games)
+  return [
+    detectFastMoveBlunders(games),
+    detectTimePressureErrors(games),
+    detectHangingPieces(games),
+    ...detectMissedTactics(games),
+    detectConversionFailure(games),
+    ...detectOpeningLeaks(games),
+    ...detectEndgameLeaks(games),
+    detectTilt(games, baseline),
+  ]
+}

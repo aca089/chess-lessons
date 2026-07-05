@@ -1,0 +1,421 @@
+import { describe, expect, it } from 'vitest'
+import type { ErrorEvent, GameErrorRecord } from './events'
+import {
+  MIN_SAMPLE,
+  baseLeakNumber,
+  computeBaselineDropPerMove,
+  detectLeaks,
+  type GameLeakInput,
+} from './leaks'
+
+const BASE_SECS = 600
+
+function makeEvent(overrides: Partial<ErrorEvent> = {}): ErrorEvent {
+  return {
+    gameId: 'g1',
+    ply: 10,
+    fenBefore: '4k3/8/8/8/8/8/8/4K3 w - - 0 1',
+    userMove: 'Kd1',
+    bestLine: [],
+    drop: 35,
+    grade: 'blunder',
+    phase: 'middlegame',
+    clockBefore: 300,
+    timeSpent: 5,
+    ...overrides,
+  }
+}
+
+function makeErrors(overrides: Partial<GameErrorRecord> = {}): GameErrorRecord {
+  return {
+    gameId: 'g1',
+    events: [],
+    acplEquivalent: 5,
+    reachedWinning: false,
+    result: 'win',
+    startedWithinMinutesOfPreviousLoss: false,
+    ...overrides,
+  }
+}
+
+function makeGame(overrides: Partial<GameLeakInput> = {}): GameLeakInput {
+  return {
+    gameId: 'g1',
+    endTime: 1_000_000,
+    baseSecs: BASE_SECS,
+    lostOnTime: false,
+    errors: makeErrors(),
+    ...overrides,
+  }
+}
+
+describe('baseLeakNumber', () => {
+  it('maps every leak type to its taxonomy number 1-8', () => {
+    expect(baseLeakNumber('fast-move-blunders')).toBe(1)
+    expect(baseLeakNumber('time-pressure-errors')).toBe(2)
+    expect(baseLeakNumber('hanging-pieces')).toBe(3)
+    expect(baseLeakNumber('missed-tactics:fork')).toBe(4)
+    expect(baseLeakNumber('conversion-failure')).toBe(5)
+    expect(baseLeakNumber('opening-leak:C50')).toBe(6)
+    expect(baseLeakNumber('endgame-leak:R-ending')).toBe(7)
+    expect(baseLeakNumber('tilt')).toBe(8)
+  })
+})
+
+describe('detectFastMoveBlunders (leak #1)', () => {
+  it('flags a blunder played fast with plenty of clock left', () => {
+    const game = makeGame({
+      errors: makeErrors({
+        events: [makeEvent({ grade: 'blunder', timeSpent: 3, clockBefore: 400 })],
+      }),
+    })
+    const [leak1] = detectLeaks([game])
+    expect(leak1?.leakType).toBe('fast-move-blunders')
+    expect(leak1?.events).toHaveLength(1)
+  })
+
+  it('does not flag a slow blunder', () => {
+    const game = makeGame({
+      errors: makeErrors({ events: [makeEvent({ grade: 'blunder', timeSpent: 20, clockBefore: 400 })] }),
+    })
+    const [leak1] = detectLeaks([game])
+    expect(leak1?.events).toHaveLength(0)
+  })
+
+  it('does not flag a fast blunder made under 25% of base time (that is time pressure, not fast-move)', () => {
+    const game = makeGame({
+      errors: makeErrors({
+        events: [makeEvent({ grade: 'blunder', timeSpent: 3, clockBefore: 100 })],
+      }),
+    })
+    const [leak1] = detectLeaks([game])
+    expect(leak1?.events).toHaveLength(0)
+  })
+
+  it('does not flag a fast mistake (grade must be blunder)', () => {
+    const game = makeGame({
+      errors: makeErrors({
+        events: [makeEvent({ grade: 'mistake', timeSpent: 3, clockBefore: 400 })],
+      }),
+    })
+    const [leak1] = detectLeaks([game])
+    expect(leak1?.events).toHaveLength(0)
+  })
+})
+
+describe('detectTimePressureErrors (leak #2)', () => {
+  it('flags a mistake+ with clockBefore under 10% of base time', () => {
+    const game = makeGame({
+      errors: makeErrors({ events: [makeEvent({ grade: 'mistake', clockBefore: 50 })] }),
+    })
+    const [, leak2] = detectLeaks([game])
+    expect(leak2?.leakType).toBe('time-pressure-errors')
+    expect(leak2?.events).toHaveLength(1)
+  })
+
+  it('does not flag an event with plenty of clock left', () => {
+    const game = makeGame({
+      errors: makeErrors({ events: [makeEvent({ grade: 'mistake', clockBefore: 400 })] }),
+    })
+    const [, leak2] = detectLeaks([game])
+    expect(leak2?.events).toHaveLength(0)
+  })
+
+  it('counts a loss on time from a winP >= 50 position', () => {
+    const game = makeGame({ lostOnTime: true, winPBeforeTimeout: 60, errors: makeErrors({ result: 'timeout' }) })
+    const [, leak2] = detectLeaks([game])
+    expect(leak2?.events).toHaveLength(1)
+    expect(leak2?.gamesAffected).toBe(1)
+  })
+
+  it('does not count a loss on time from a losing position', () => {
+    const game = makeGame({ lostOnTime: true, winPBeforeTimeout: 20, errors: makeErrors({ result: 'timeout' }) })
+    const [, leak2] = detectLeaks([game])
+    expect(leak2?.events).toHaveLength(0)
+  })
+})
+
+describe('detectHangingPieces (leak #3)', () => {
+  it('flags a blunder whose best reply is a plain material capture', () => {
+    // King and rook only, best line is a quiet king move (no fork/pin/mate) -> material-capture fallback.
+    const game = makeGame({
+      errors: makeErrors({
+        events: [
+          makeEvent({
+            grade: 'blunder',
+            fenBefore: '4k3/8/8/8/8/8/8/R3K3 w - - 0 1',
+            bestLine: ['Kd1'],
+          }),
+        ],
+      }),
+    })
+    const [, , leak3] = detectLeaks([game])
+    expect(leak3?.leakType).toBe('hanging-pieces')
+    expect(leak3?.events).toHaveLength(1)
+  })
+
+  it('does not flag a blunder whose best reply is a fork (that is leak #4, not #3)', () => {
+    const game = makeGame({
+      errors: makeErrors({
+        events: [
+          makeEvent({
+            grade: 'blunder',
+            fenBefore: '4k3/3r1r2/8/8/2N5/8/8/4K3 w - - 0 1',
+            bestLine: ['Ne5'],
+          }),
+        ],
+      }),
+    })
+    const [, , leak3] = detectLeaks([game])
+    expect(leak3?.events).toHaveLength(0)
+  })
+
+  it('ignores events with an empty best line (no deep-pass data to classify)', () => {
+    const game = makeGame({
+      errors: makeErrors({ events: [makeEvent({ grade: 'blunder', bestLine: [] })] }),
+    })
+    const [, , leak3] = detectLeaks([game])
+    expect(leak3?.events).toHaveLength(0)
+  })
+})
+
+describe('detectMissedTactics (leak #4)', () => {
+  it('groups missed-tactic events by motif, one candidate per motif', () => {
+    const forkGame = makeGame({
+      gameId: 'gfork',
+      errors: makeErrors({
+        gameId: 'gfork',
+        events: [
+          makeEvent({
+            gameId: 'gfork',
+            fenBefore: '4k3/3r1r2/8/8/2N5/8/8/4K3 w - - 0 1',
+            bestLine: ['Ne5'],
+          }),
+        ],
+      }),
+    })
+    const mateGame = makeGame({
+      gameId: 'gmate',
+      errors: makeErrors({
+        gameId: 'gmate',
+        events: [
+          makeEvent({
+            gameId: 'gmate',
+            fenBefore: 'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4',
+            bestLine: ['Qxf7#'],
+          }),
+        ],
+      }),
+    })
+    const candidates = detectLeaks([forkGame, mateGame])
+    const forkLeak = candidates.find((c) => c.leakType === 'missed-tactics:fork')
+    const mateLeak = candidates.find((c) => c.leakType === 'missed-tactics:mate-pattern')
+    expect(forkLeak?.events).toHaveLength(1)
+    expect(mateLeak?.events).toHaveLength(1)
+  })
+})
+
+describe('detectConversionFailure (leak #5)', () => {
+  it('flags a game that reached winning but was not won', () => {
+    const game = makeGame({ errors: makeErrors({ reachedWinning: true, result: 'checkmated' }) })
+    const candidates = detectLeaks([game])
+    const leak5 = candidates.find((c) => c.leakType === 'conversion-failure')
+    expect(leak5?.gamesAffected).toBe(1)
+  })
+
+  it('does not flag a game that reached winning and was won', () => {
+    const game = makeGame({ errors: makeErrors({ reachedWinning: true, result: 'win' }) })
+    const candidates = detectLeaks([game])
+    const leak5 = candidates.find((c) => c.leakType === 'conversion-failure')
+    expect(leak5?.gamesAffected).toBe(0)
+  })
+
+  it('does not flag a game that never reached winning', () => {
+    const game = makeGame({ errors: makeErrors({ reachedWinning: false, result: 'checkmated' }) })
+    const candidates = detectLeaks([game])
+    const leak5 = candidates.find((c) => c.leakType === 'conversion-failure')
+    expect(leak5?.gamesAffected).toBe(0)
+  })
+})
+
+describe('detectOpeningLeaks (leak #6)', () => {
+  function ecoGames(count: number, opts: { winPAtPly20?: number; result?: string } = {}): GameLeakInput[] {
+    return Array.from({ length: count }, (_, i) =>
+      makeGame({
+        gameId: `g${i}`,
+        eco: 'C50',
+        winPAtPly20: opts.winPAtPly20,
+        errors: makeErrors({ gameId: `g${i}`, result: opts.result ?? 'checkmated' }),
+      }),
+    )
+  }
+
+  it('flags an ECO family with >=5 games and low avg winP at ply 20', () => {
+    const games = ecoGames(5, { winPAtPly20: 30 })
+    const candidates = detectLeaks(games)
+    const leak6 = candidates.find((c) => c.leakType === 'opening-leak:C50')
+    expect(leak6?.gamesAffected).toBe(5)
+  })
+
+  it('flags an ECO family with >=5 games and a low score even if winP signal is fine', () => {
+    const games = ecoGames(5, { winPAtPly20: 70, result: 'checkmated' })
+    const candidates = detectLeaks(games)
+    const leak6 = candidates.find((c) => c.leakType === 'opening-leak:C50')
+    expect(leak6?.gamesAffected).toBe(5)
+  })
+
+  it('does not flag a family below the 5-game minimum', () => {
+    const games = ecoGames(4, { winPAtPly20: 10 })
+    const candidates = detectLeaks(games)
+    const leak6 = candidates.find((c) => c.leakType === 'opening-leak:C50')
+    expect(leak6).toBeUndefined()
+  })
+
+  it('does not flag a family with good winP and good score', () => {
+    const games = ecoGames(5, { winPAtPly20: 70, result: 'win' })
+    const candidates = detectLeaks(games)
+    const leak6 = candidates.find((c) => c.leakType === 'opening-leak:C50')
+    expect(leak6).toBeUndefined()
+  })
+})
+
+describe('detectEndgameLeaks (leak #7)', () => {
+  it('flags an endgame entered winning but not won, grouped by material signature', () => {
+    const game = makeGame({
+      winPAtEndgameEntry: 70,
+      errors: makeErrors({
+        result: 'checkmated',
+        events: [makeEvent({ phase: 'endgame', materialSignature: 'R-ending' })],
+      }),
+    })
+    const candidates = detectLeaks([game])
+    const leak7 = candidates.find((c) => c.leakType === 'endgame-leak:R-ending')
+    expect(leak7?.gamesAffected).toBe(1)
+  })
+
+  it('does not flag when the game was won', () => {
+    const game = makeGame({
+      winPAtEndgameEntry: 70,
+      errors: makeErrors({
+        result: 'win',
+        events: [makeEvent({ phase: 'endgame', materialSignature: 'R-ending' })],
+      }),
+    })
+    const candidates = detectLeaks([game])
+    const leak7 = candidates.find((c) => c.leakType === 'endgame-leak:R-ending')
+    expect(leak7).toBeUndefined()
+  })
+
+  it('does not flag without a winPAtEndgameEntry signal (conservative exclusion)', () => {
+    const game = makeGame({
+      errors: makeErrors({
+        result: 'checkmated',
+        events: [makeEvent({ phase: 'endgame', materialSignature: 'R-ending' })],
+      }),
+    })
+    const candidates = detectLeaks([game])
+    const leak7 = candidates.find((c) => c.leakType === 'endgame-leak:R-ending')
+    expect(leak7).toBeUndefined()
+  })
+
+  it('does not flag an endgame entered losing', () => {
+    const game = makeGame({
+      winPAtEndgameEntry: 30,
+      errors: makeErrors({
+        result: 'checkmated',
+        events: [makeEvent({ phase: 'endgame', materialSignature: 'R-ending' })],
+      }),
+    })
+    const candidates = detectLeaks([game])
+    const leak7 = candidates.find((c) => c.leakType === 'endgame-leak:R-ending')
+    expect(leak7).toBeUndefined()
+  })
+})
+
+describe('computeBaselineDropPerMove', () => {
+  it('averages acplEquivalent across non-tilt games', () => {
+    const games = [
+      makeGame({ gameId: 'g1', errors: makeErrors({ gameId: 'g1', acplEquivalent: 4 }) }),
+      makeGame({ gameId: 'g2', errors: makeErrors({ gameId: 'g2', acplEquivalent: 6 }) }),
+      makeGame({
+        gameId: 'g3',
+        errors: makeErrors({ gameId: 'g3', acplEquivalent: 100, startedWithinMinutesOfPreviousLoss: true }),
+      }),
+    ]
+    expect(computeBaselineDropPerMove(games)).toBe(5)
+  })
+
+  it('returns 0 when there are no non-tilt games', () => {
+    const games = [
+      makeGame({ errors: makeErrors({ startedWithinMinutesOfPreviousLoss: true }) }),
+    ]
+    expect(computeBaselineDropPerMove(games)).toBe(0)
+  })
+})
+
+describe('detectTilt (leak #8)', () => {
+  it('flags a tilt-window game with drop >= 1.5x baseline', () => {
+    const baselineGames = Array.from({ length: 3 }, (_, i) =>
+      makeGame({ gameId: `base${i}`, errors: makeErrors({ gameId: `base${i}`, acplEquivalent: 4 }) }),
+    )
+    const tiltGame = makeGame({
+      gameId: 'tilt1',
+      errors: makeErrors({
+        gameId: 'tilt1',
+        acplEquivalent: 10,
+        startedWithinMinutesOfPreviousLoss: true,
+      }),
+    })
+    const candidates = detectLeaks([...baselineGames, tiltGame])
+    const leak8 = candidates.find((c) => c.leakType === 'tilt')
+    expect(leak8?.gamesAffected).toBe(1)
+  })
+
+  it('does not flag a tilt-window game below the 1.5x baseline multiplier', () => {
+    const baselineGames = Array.from({ length: 3 }, (_, i) =>
+      makeGame({ gameId: `base${i}`, errors: makeErrors({ gameId: `base${i}`, acplEquivalent: 4 }) }),
+    )
+    const tiltGame = makeGame({
+      gameId: 'tilt1',
+      errors: makeErrors({
+        gameId: 'tilt1',
+        acplEquivalent: 5,
+        startedWithinMinutesOfPreviousLoss: true,
+      }),
+    })
+    const candidates = detectLeaks([...baselineGames, tiltGame])
+    const leak8 = candidates.find((c) => c.leakType === 'tilt')
+    expect(leak8?.gamesAffected).toBe(0)
+  })
+})
+
+describe('MIN_SAMPLE gates match the taxonomy table', () => {
+  it('has the documented minimums for each base leak number', () => {
+    expect(MIN_SAMPLE).toEqual({ 1: 5, 2: 5, 3: 5, 4: 4, 5: 4, 6: 5, 7: 4, 8: 8 })
+  })
+})
+
+describe('determinism', () => {
+  it('produces identical output for identical input', () => {
+    const games = [
+      makeGame({
+        gameId: 'g1',
+        eco: 'B01',
+        winPAtPly20: 20,
+        winPAtEndgameEntry: 70,
+        errors: makeErrors({
+          gameId: 'g1',
+          reachedWinning: true,
+          result: 'checkmated',
+          events: [
+            makeEvent({ gameId: 'g1', grade: 'blunder', timeSpent: 2, clockBefore: 400 }),
+            makeEvent({ gameId: 'g1', phase: 'endgame', materialSignature: 'Q-ending' }),
+          ],
+        }),
+      }),
+    ]
+    const first = detectLeaks(games)
+    const second = detectLeaks(games)
+    expect(first).toEqual(second)
+  })
+})
