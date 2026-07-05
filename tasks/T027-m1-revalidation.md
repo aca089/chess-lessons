@@ -2,8 +2,8 @@
 id: T027
 title: Re-run M1 real-data validation after review fixes
 phase: 3
-status: todo
-owner: ""
+status: in-progress
+owner: "implementer/sonnet/2026-07-05"
 depends_on: [T021, T022, T023, T024, T025, T026]
 ---
 
