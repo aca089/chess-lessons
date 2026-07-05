@@ -56,6 +56,7 @@ describe('importUser', () => {
 
     expect(result.username).toBe('alice')
     expect(result.rating).toBe(1400)
+    expect(result.avatar).toBe('https://img/alice.png')
     expect(result.gamesImported).toBe(2)
     expect(result.parseFailures).toBe(0)
 

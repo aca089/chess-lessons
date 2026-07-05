@@ -9,7 +9,7 @@ Keep in sync with task-file frontmatter. Statuses: `todo` · `in-progress` · `b
 | [T003](T003-chesscom-api-client.md) | Chess.com API client | 1 | done | implementer/sonnet/2026-07-04 | T001 |
 | [T004](T004-pgn-parser.md) | PGN parser with clock extraction | 1 | done | implementer/sonnet/2026-07-04 | T001 |
 | [T005](T005-persistence-layer.md) | IndexedDB persistence layer | 1 | done | implementer/sonnet/2026-07-04 | T001 |
-| [T006](T006-onboarding-screen.md) | Onboarding screen and game import | 1 | in-progress | implementer/sonnet/2026-07-05 | T002, T003, T004, T005 |
+| [T006](T006-onboarding-screen.md) | Onboarding screen and game import | 1 | done | implementer/sonnet/2026-07-05 | T002, T003, T004, T005 |
 | [T007](T007-engine-worker.md) | Stockfish WASM engine worker | 2 | done | implementer/sonnet/2026-07-04 | T001 |
 | [T008](T008-analysis-pipeline.md) | Two-pass analysis pipeline | 2 | todo | | T004, T005, T007 |
 | [T009](T009-analysis-progress-ui.md) | Analysis progress screen | 2 | todo | | T006, T008 |

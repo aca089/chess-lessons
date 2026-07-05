@@ -76,6 +76,8 @@ function toParserGame(raw: ChessComGame): ChesscomGame {
 export interface ImportProgress {
   /** Canonical (server-cased) username. */
   username: string
+  rating?: number
+  avatar?: string
   monthsFetched: number
   monthsTotal: number
   gamesImported: number
@@ -162,6 +164,8 @@ export async function importUser(
   const emit = (done: boolean) => {
     onProgress?.({
       username: canonicalUsername,
+      rating,
+      avatar: profile.avatar,
       monthsFetched,
       monthsTotal: monthsNewestFirst.length,
       gamesImported,

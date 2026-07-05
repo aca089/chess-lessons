@@ -22,7 +22,9 @@ export default function OnboardScreen() {
   const [phase, setPhase] = useState<ImportPhase>('checking')
   const [errorKind, setErrorKind] = useState<'not-found' | 'network' | undefined>(undefined)
   const [progress, setProgress] = useState<ImportProgress | undefined>(undefined)
-  const [profileInfo, setProfileInfo] = useState<{ username: string; rating?: number } | undefined>(undefined)
+  const [profileInfo, setProfileInfo] = useState<
+    { username: string; rating?: number; avatar?: string } | undefined
+  >(undefined)
   const navigatedRef = useRef(false)
 
   // On mount (and whenever the active profile changes), check IndexedDB for
@@ -58,7 +60,7 @@ export default function OnboardScreen() {
       try {
         const result = await importUser(db, username, (p) => {
           setProgress(p)
-          setProfileInfo({ username: p.username })
+          setProfileInfo({ username: p.username, rating: p.rating, avatar: p.avatar })
           // Navigate as soon as the first game lands, per acceptance
           // criteria — import keeps running in the background via the
           // in-flight importUser promise below.
@@ -69,7 +71,7 @@ export default function OnboardScreen() {
           }
         })
 
-        setProfileInfo({ username: result.username, rating: result.rating })
+        setProfileInfo({ username: result.username, rating: result.rating, avatar: result.avatar })
 
         if (!navigatedRef.current) {
           navigatedRef.current = true
@@ -166,7 +168,11 @@ export default function OnboardScreen() {
 
       {phase === 'importing' && profileInfo && (
         <div className="mt-6 space-y-3">
-          <UsernameBadge username={profileInfo.username} rating={profileInfo.rating} />
+          <UsernameBadge
+            username={profileInfo.username}
+            rating={profileInfo.rating}
+            avatar={profileInfo.avatar}
+          />
           <p className="text-sm text-slate-400">
             {progress
               ? `Fetched ${progress.monthsFetched} of ${progress.monthsTotal} months · ${progress.gamesImported} rapid games`
