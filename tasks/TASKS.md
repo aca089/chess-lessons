@@ -27,7 +27,7 @@ Keep in sync with task-file frontmatter. Statuses: `todo` · `in-progress` · `b
 | [T021](T021-per-side-clock-semantics.md) | Fix per-side clock semantics (timeSpentSecs, clockBefore) | 3 | done | implementer/sonnet/2026-07-05 | — |
 | [T022](T022-missed-tactic-gate.md) | Leak #4 tactic gate and pin/skewer tightening | 3 | done | implementer/sonnet/2026-07-05 | — |
 | [T023](T023-hanging-pieces-spec.md) | Leak #3 per spec; remove double-counting | 3 | done | implementer/sonnet/2026-07-05 | T022 |
-| [T024](T024-tilt-start-time.md) | Tilt window from game start time | 3 | todo | | T021 |
+| [T024](T024-tilt-start-time.md) | Tilt window from game start time | 3 | done | implementer/sonnet/2026-07-05 | T021 |
 | [T025](T025-game-level-leak-scoring.md) | Score/detect game-level leaks (#5/#6/#7) + proposed ADR | 3 | todo | | T023 |
 | [T026](T026-mate-pattern-fixture.md) | Complete mate-pattern fixture set (T011 AC remedy) | 3 | todo | | — |
 | [T027](T027-m1-revalidation.md) | Re-run M1 real-data validation after review fixes | 3 | todo | | T021, T022, T023, T024, T025, T026 |

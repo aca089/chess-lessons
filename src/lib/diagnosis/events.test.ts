@@ -10,6 +10,7 @@ import {
   START_FEN,
   averageWinPDrop,
   buildGameErrorRecord,
+  estimateGameStartTime,
   extractErrorEvents,
   isLossResult,
   reachedWinning,
@@ -273,8 +274,11 @@ describe('resultFor and isLossResult', () => {
 
 describe('buildGameErrorRecord', () => {
   it('assembles the full game-level record from events + conversion + tilt context', () => {
+    // Single move, 5s think time -> elapsed 5s -> startTime = endTime - 5.
+    // endTime is 10 minutes + 5s after the previous loss, so startTime lands
+    // exactly 10 minutes after the loss -- not < 10 minutes, so NOT tilt.
     const game = makeGame({
-      endTime: 1_000_600, // 10 minutes after the previous loss below
+      endTime: 1_000_605,
       moves: [move(1, 'e4', 'fen1', 595, 5)],
     })
     const evals: MoveEval[] = [
@@ -288,13 +292,15 @@ describe('buildGameErrorRecord', () => {
     expect(record.result).toBe('win')
     expect(record.reachedWinning).toBe(false)
     expect(record.acplEquivalent).toBeCloseTo(46.4902, 3)
-    // Exactly 10 minutes later is not < 10 minutes, so should NOT count as tilt.
+    // Exactly 10 minutes later (by start time) is not < 10 minutes, so should NOT count as tilt.
     expect(record.startedWithinMinutesOfPreviousLoss).toBe(false)
   })
 
   it('flags startedWithinMinutesOfPreviousLoss for a game starting soon after a loss', () => {
+    // Elapsed = 5s. endTime is 5 minutes + 5s after the previous loss, so
+    // startTime lands exactly 5 minutes after the loss -- within the window.
     const game = makeGame({
-      endTime: 1_000_300, // 5 minutes after the previous loss
+      endTime: 1_000_305,
       moves: [move(1, 'e4', 'fen1', 595, 5)],
     })
     const record = buildGameErrorRecord(game, 'Alice', [], { endTime: 1_000_000 })
@@ -305,6 +311,65 @@ describe('buildGameErrorRecord', () => {
     const game = makeGame({ moves: [move(1, 'e4', 'fen1', 595, 5)] })
     const record = buildGameErrorRecord(game, 'Alice', [])
     expect(record.startedWithinMinutesOfPreviousLoss).toBe(false)
+  })
+
+  it('flags tilt for a 15-minute game beginning 2 minutes after a loss (start-time-derived)', () => {
+    // A realistic rapid game: elapsed 900s (15 min) of total think time across
+    // both sides, ending 2 minutes (120s) after the previous loss's end time.
+    // startTime = endTime - 900. previousLoss.endTime = endTime - 900 - 120,
+    // i.e. the game started exactly 120s (2 min) after the loss ended -- well
+    // within the 10-minute window. Under the old (buggy) endTime-vs-endTime
+    // comparison this would need the *whole 15-minute game* to fit inside the
+    // 10-minute window too, which is impossible -- confirming the fix.
+    const gameDurationSecs = 900
+    const startedAfterLossSecs = 120
+    const lossEndTime = 2_000_000
+    const gameEndTime = lossEndTime + startedAfterLossSecs + gameDurationSecs
+    // Split the 900s of elapsed think time across two moves (one per side).
+    const game = makeGame({
+      endTime: gameEndTime,
+      moves: [
+        move(1, 'e4', 'fen1', 150, 450),
+        move(2, 'e5', 'fen2', 150, 450),
+      ],
+    })
+    const record = buildGameErrorRecord(game, 'Alice', [], { endTime: lossEndTime })
+    expect(record.startedWithinMinutesOfPreviousLoss).toBe(true)
+  })
+
+  it('does not flag tilt for a 15-minute game beginning 15 minutes after a loss', () => {
+    const gameDurationSecs = 900
+    const startedAfterLossSecs = 900 // 15 minutes, outside the 10-minute window
+    const lossEndTime = 2_000_000
+    const gameEndTime = lossEndTime + startedAfterLossSecs + gameDurationSecs
+    const game = makeGame({
+      endTime: gameEndTime,
+      moves: [
+        move(1, 'e4', 'fen1', 150, 450),
+        move(2, 'e5', 'fen2', 150, 450),
+      ],
+    })
+    const record = buildGameErrorRecord(game, 'Alice', [], { endTime: lossEndTime })
+    expect(record.startedWithinMinutesOfPreviousLoss).toBe(false)
+  })
+})
+
+describe('estimateGameStartTime', () => {
+  it('subtracts the sum of all moves\' timeSpentSecs from endTime', () => {
+    const game = makeGame({
+      endTime: 1_000_000,
+      moves: [
+        move(1, 'e4', 'fen1', 590, 10),
+        move(2, 'e5', 'fen2', 585, 15),
+        move(3, 'Nf3', 'fen3', 580, 5),
+      ],
+    })
+    expect(estimateGameStartTime(game)).toBe(1_000_000 - (10 + 15 + 5))
+  })
+
+  it('returns endTime unchanged for a game with no moves', () => {
+    const game = makeGame({ endTime: 1_000_000, moves: [] })
+    expect(estimateGameStartTime(game)).toBe(1_000_000)
   })
 })
 
