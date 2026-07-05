@@ -1,0 +1,273 @@
+// Two-pass analysis pipeline (ADR-0003, docs/ARCHITECTURE.md "Analysis pipeline").
+// No React imports in this module (see AGENTS.md conventions).
+//
+// analyzeAll() drives shallow-sweep -> swing-flagging -> deep-check across every
+// stored game, persisting evals as it goes so the pipeline is resumable from
+// `analysisState` after a worker crash or tab close. Nothing outside src/engine
+// speaks UCI; this module only talks to the Engine's promise API (index.ts) and
+// the db accessors in src/lib/db.
+
+import type { Engine, EvaluationResult } from './index'
+import { DEEP_MOVETIME_MS, SHALLOW_MOVETIME_MS } from './config'
+import { winPDrop, SWING_FLAG_THRESHOLD, type PositionEval } from '../lib/diagnosis/winprob'
+import type { ChessLeakDatabase, GameRecord, MoveEval } from '../lib/db'
+import {
+  getAllGameIds,
+  getGame,
+  getAnalysisState,
+  setAnalysisStatus,
+  putMoveEvals,
+  getMoveEvalsForGame,
+} from '../lib/db'
+
+/** Standard chess starting position — every game's ply-1 fenBefore. */
+export const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
+
+export interface GameProgress {
+  gameId: string
+  /** Games completed so far (this game included once it finishes), 1-based. */
+  completed: number
+  total: number
+  /** Running average seconds/game across games completed in this run, basis for T009's ETA. */
+  avgSecondsPerGame: number
+}
+
+export interface AnalyzeAllCallbacks {
+  /** Fired once a game finishes its full pipeline (shallow, flag, deep) and is marked 'done'. */
+  onGameComplete?: (progress: GameProgress) => void
+  /** Fired once a game's shallow pass persists and is marked 'shallow-done'. */
+  onShallowDone?: (gameId: string) => void
+}
+
+/** fenBefore for ply N is fenAfter of ply N-1 (or the start position for ply 1). */
+function fenBeforePly(game: GameRecord, plyIndex: number): string {
+  if (plyIndex === 0) return START_FEN
+  const prevMove = game.moves[plyIndex - 1]
+  if (!prevMove) return START_FEN
+  return prevMove.fenAfter
+}
+
+function toPositionEval(evaluation: Pick<EvaluationResult, 'cp' | 'mate'>): PositionEval {
+  return { ...(evaluation.cp !== undefined ? { cp: evaluation.cp } : {}), ...(evaluation.mate !== undefined ? { mate: evaluation.mate } : {}) }
+}
+
+/**
+ * Runs the shallow sweep for one game: evaluate the position before every ply,
+ * persist as 'shallow' evals. Resumable at ply granularity — evals already
+ * written are not re-evaluated (checked via existing rows for this game).
+ */
+async function runShallowPass(
+  db: ChessLeakDatabase,
+  engine: Engine,
+  game: GameRecord,
+  shouldContinue: () => boolean,
+): Promise<void> {
+  const existing = await getMoveEvalsForGame(db, game.id)
+  const alreadyEvaluated = new Set(existing.map((e) => e.ply))
+
+  for (let i = 0; i < game.moves.length; i++) {
+    if (!shouldContinue()) return
+    const ply = i + 1
+    if (alreadyEvaluated.has(ply)) continue
+
+    const fen = fenBeforePly(game, i)
+    const result = await engine.evaluate(fen, { movetimeMs: SHALLOW_MOVETIME_MS })
+    const evalRow: MoveEval = {
+      gameId: game.id,
+      ply,
+      pass: 'shallow',
+      bestLine: result.bestLine,
+      depth: result.depth,
+      ...(result.cp !== undefined ? { cp: result.cp } : {}),
+      ...(result.mate !== undefined ? { mate: result.mate } : {}),
+    }
+    await putMoveEvals(db, [evalRow])
+  }
+}
+
+/**
+ * Detects plies whose winP drop (mover's perspective) is >= the swing
+ * threshold, given the shallow evals for a game (indexed 1..n by ply, eval is
+ * "before this ply's move" i.e. the position fenBeforePly evaluates).
+ *
+ * Exported for unit testing against fixture eval sequences (task requirement).
+ */
+export function detectSwings(
+  evalsByPly: Map<number, PositionEval>,
+  totalPlies: number,
+  threshold: number = SWING_FLAG_THRESHOLD,
+): number[] {
+  const flagged: number[] = []
+  for (let ply = 1; ply <= totalPlies; ply++) {
+    const before = evalsByPly.get(ply)
+    const after = evalsByPly.get(ply + 1)
+    if (!before || !after) continue
+    const drop = winPDrop(before, after)
+    if (drop >= threshold) flagged.push(ply)
+  }
+  return flagged
+}
+
+/**
+ * Deep-checks flagged plies and their predecessor (the position before the
+ * flagged ply, to capture the refutation/best line the player missed per
+ * ADR-0003). Predecessor plies are deduped against the flagged set itself.
+ */
+async function runDeepPass(
+  db: ChessLeakDatabase,
+  engine: Engine,
+  game: GameRecord,
+  flaggedPlies: number[],
+  shouldContinue: () => boolean,
+): Promise<void> {
+  const existing = await getMoveEvalsForGame(db, game.id)
+  const deepAlready = new Set(existing.filter((e) => e.pass === 'deep').map((e) => e.ply))
+
+  const toDeepen = new Set<number>()
+  for (const ply of flaggedPlies) {
+    toDeepen.add(ply)
+    if (ply - 1 >= 1) toDeepen.add(ply - 1)
+  }
+
+  for (const ply of [...toDeepen].sort((a, b) => a - b)) {
+    if (!shouldContinue()) return
+    if (deepAlready.has(ply)) continue
+    if (ply < 1 || ply > game.moves.length) continue
+
+    const fen = fenBeforePly(game, ply - 1)
+    const result = await engine.evaluate(fen, { movetimeMs: DEEP_MOVETIME_MS })
+    const evalRow: MoveEval = {
+      gameId: game.id,
+      ply,
+      pass: 'deep',
+      bestLine: result.bestLine,
+      depth: result.depth,
+      ...(result.cp !== undefined ? { cp: result.cp } : {}),
+      ...(result.mate !== undefined ? { mate: result.mate } : {}),
+    }
+    await putMoveEvals(db, [evalRow])
+  }
+}
+
+/** Runs the full shallow -> flag -> deep pipeline for one game, resuming from analysisState. */
+async function analyzeOneGame(
+  db: ChessLeakDatabase,
+  engine: Engine,
+  game: GameRecord,
+  shouldContinue: () => boolean,
+  onShallowDone?: (gameId: string) => void,
+): Promise<void> {
+  const state = await getAnalysisState(db, game.id)
+  const status = state?.status ?? 'pending'
+
+  if (status === 'pending') {
+    await runShallowPass(db, engine, game, shouldContinue)
+    if (!shouldContinue()) return
+    await setAnalysisStatus(db, game.id, 'shallow-done')
+    onShallowDone?.(game.id)
+  }
+
+  if (!shouldContinue()) return
+
+  const evals = await getMoveEvalsForGame(db, game.id)
+  const evalsByPly = new Map<number, PositionEval>()
+  for (const e of evals) {
+    evalsByPly.set(e.ply, toPositionEval(e))
+  }
+  const flagged = detectSwings(evalsByPly, game.moves.length)
+
+  await runDeepPass(db, engine, game, flagged, shouldContinue)
+  if (!shouldContinue()) return
+
+  await setAnalysisStatus(db, game.id, 'done')
+}
+
+/**
+ * Resumable batch pipeline controller. Processes every stored game newest-first
+ * (per ARCHITECTURE.md "Order games newest-first"), skipping games already
+ * marked 'done'. Pause/resume: call `pause()` to stop after the current game's
+ * in-flight pass finishes its current ply write; `resume()` (or a fresh
+ * `analyzeAll` call) continues from `analysisState`. Killing the process
+ * entirely loses at most the current game's in-flight pass, since evals persist
+ * per-ply and `analysisState` only advances after a pass fully completes.
+ */
+export class AnalysisPipeline {
+  private db: ChessLeakDatabase
+  private engine: Engine
+  private paused = false
+  private stopped = false
+  private running: Promise<void> | null = null
+
+  constructor(db: ChessLeakDatabase, engine: Engine) {
+    this.db = db
+    this.engine = engine
+  }
+
+  /** Pause after the current in-flight engine call resolves. Safe to call repeatedly. */
+  pause(): void {
+    this.paused = true
+  }
+
+  /** Clears a pause set by pause(). Does not restart a stopped pipeline — call analyzeAll() again. */
+  resume(): void {
+    this.paused = false
+  }
+
+  /** Permanently stops this pipeline instance (e.g. on dispose). */
+  stop(): void {
+    this.stopped = true
+  }
+
+  private shouldContinue = (): boolean => !this.paused && !this.stopped
+
+  /**
+   * Runs the pipeline over every stored game not yet 'done', newest-first.
+   * Safe to call again after pause() to resume from where it left off.
+   */
+  async analyzeAll(callbacks: AnalyzeAllCallbacks = {}): Promise<void> {
+    this.paused = false
+    this.running = this.run(callbacks)
+    return this.running
+  }
+
+  private async run(callbacks: AnalyzeAllCallbacks): Promise<void> {
+    const gameIds = await getAllGameIds(this.db)
+    const games: GameRecord[] = []
+    for (const id of gameIds) {
+      const game = await getGame(this.db, id)
+      if (game) games.push(game)
+    }
+    games.sort((a, b) => b.endTime - a.endTime)
+
+    const total = games.length
+    let completed = 0
+    let totalElapsedMs = 0
+
+    for (const game of games) {
+      if (!this.shouldContinue()) return
+
+      const state = await getAnalysisState(this.db, game.id)
+      if (state?.status === 'done') {
+        completed++
+        continue
+      }
+
+      const start = Date.now()
+      await analyzeOneGame(this.db, this.engine, game, this.shouldContinue, callbacks.onShallowDone)
+      if (!this.shouldContinue()) return
+
+      const finalState = await getAnalysisState(this.db, game.id)
+      if (finalState?.status === 'done') {
+        totalElapsedMs += Date.now() - start
+        completed++
+        const avgSecondsPerGame = completed > 0 ? totalElapsedMs / completed / 1000 : 0
+        callbacks.onGameComplete?.({ gameId: game.id, completed, total, avgSecondsPerGame })
+      }
+    }
+  }
+}
+
+/** Convenience factory matching the promise-based style used elsewhere in the app. */
+export function createAnalysisPipeline(db: ChessLeakDatabase, engine: Engine): AnalysisPipeline {
+  return new AnalysisPipeline(db, engine)
+}
