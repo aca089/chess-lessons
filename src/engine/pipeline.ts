@@ -52,9 +52,14 @@ function toPositionEval(evaluation: Pick<EvaluationResult, 'cp' | 'mate'>): Posi
 }
 
 /**
- * Runs the shallow sweep for one game: evaluate the position before every ply,
- * persist as 'shallow' evals. Resumable at ply granularity — evals already
- * written are not re-evaluated (checked via existing rows for this game).
+ * Runs the shallow sweep for one game: evaluate the position before every
+ * ply, plus one extra position after the final move (stored at ply
+ * `game.moves.length + 1`), persisted as 'shallow' evals. That extra eval is
+ * what lets `extractErrorEvents` grade the last move of the game — without it
+ * the final ply's "after" eval never exists and the last move is permanently
+ * ungradable (M1 re-review N2 / first review minor 2). Resumable at ply
+ * granularity — evals already written are not re-evaluated (checked via
+ * existing rows for this game).
  */
 async function runShallowPass(
   db: ChessLeakDatabase,
@@ -65,7 +70,11 @@ async function runShallowPass(
   const existing = await getMoveEvalsForGame(db, game.id)
   const alreadyEvaluated = new Set(existing.map((e) => e.ply))
 
-  for (let i = 0; i < game.moves.length; i++) {
+  // Plies 1..N (position before each played move) plus one extra "ply" N+1
+  // for the position after the final move — same fenBeforePly helper, since
+  // fenBeforePly(game, N) is exactly fenAfter of the Nth (last) move.
+  const totalSlots = game.moves.length + 1
+  for (let i = 0; i < totalSlots; i++) {
     if (!shouldContinue()) return
     const ply = i + 1
     if (alreadyEvaluated.has(ply)) continue

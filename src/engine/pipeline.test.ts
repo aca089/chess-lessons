@@ -108,6 +108,7 @@ describe('AnalysisPipeline', () => {
       'fen-g1-1': 0,
       'fen-g1-2': 900,
       'fen-g1-3': -900,
+      'fen-g1-4': 900,
     }
     const engine = new FakeEngine((fen, movetimeMs) => {
       const cp = shallowScores[fen] ?? 0
@@ -128,8 +129,9 @@ describe('AnalysisPipeline', () => {
 
     const evalRows = await getMoveEvalsForGame(db, 'g1')
     const shallowRows = evalRows.filter((e) => e.pass === 'shallow')
-    // ply 1 and 2 get promoted to 'deep' below; 3 and 4 stay shallow-only.
-    expect(shallowRows.map((e) => e.ply).sort((a, b) => a - b)).toEqual([3, 4])
+    // ply 1 and 2 get promoted to 'deep' below; 3, 4 and the extra post-final-move
+    // eval (ply 5, the game has 4 moves) stay shallow-only.
+    expect(shallowRows.map((e) => e.ply).sort((a, b) => a - b)).toEqual([3, 4, 5])
 
     const deepRows = evalRows.filter((e) => e.pass === 'deep')
     // ply 2 flagged (drop between ply2's before/after) + predecessor ply 1
