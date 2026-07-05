@@ -1,0 +1,33 @@
+{
+  "url": "https://www.chess.com/game/live/100462500719",
+  "pgn": "[Event \"Live Chess\"]\n[Site \"Chess.com\"]\n[Date \"2024.01.31\"]\n[Round \"-\"]\n[White \"shimastream\"]\n[Black \"Hikaru\"]\n[Result \"1/2-1/2\"]\n[Tournament \"https://www.chess.com/tournament/live/chessable-masters-play-in-4547624\"]\n[CurrentPosition \"r4rk1/p1p2pp1/1p1b1q1p/3P4/1n6/5N1P/PBbQ1PP1/1R2RBK1 b - -\"]\n[Timezone \"UTC\"]\n[ECO \"C47\"]\n[ECOUrl \"https://www.chess.com/openings/Four-Knights-Game\"]\n[UTCDate \"2024.01.31\"]\n[UTCTime \"17:53:53\"]\n[WhiteElo \"2624\"]\n[BlackElo \"2764\"]\n[TimeControl \"600+2\"]\n[Termination \"Game drawn by repetition\"]\n[StartTime \"17:53:53\"]\n[EndDate \"2024.01.31\"]\n[EndTime \"18:04:21\"]\n[Link \"https://www.chess.com/game/live/100462500719\"]\n\n1. e4 {[%clk 0:10:00]} 1... e5 {[%clk 0:09:57.5]} 2. Nf3 {[%clk 0:09:59.9]} 2... Nc6 {[%clk 0:09:58.5]} 3. Nc3 {[%clk 0:09:58.3]} 3... Nf6 {[%clk 0:09:43.4]} 4. h3 {[%clk 0:09:58.9]} 4... d5 {[%clk 0:09:27.2]} 5. exd5 {[%clk 0:10:00.8]} 5... Nxd5 {[%clk 0:09:29.1]} 6. Bb5 {[%clk 0:10:01.1]} 6... Nxc3 {[%clk 0:09:27.6]} 7. bxc3 {[%clk 0:10:03]} 7... Bd6 {[%clk 0:09:28.8]} 8. O-O {[%clk 0:10:04.4]} 8... O-O {[%clk 0:09:29.9]} 9. Re1 {[%clk 0:10:05.7]} 9... Qf6 {[%clk 0:09:13.9]} 10. d4 {[%clk 0:10:06.1]} 10... exd4 {[%clk 0:09:14.2]} 11. cxd4 {[%clk 0:10:08]} 11... h6 {[%clk 0:09:15.2]} 12. Rb1 {[%clk 0:10:03.1]} 12... Bf5 {[%clk 0:09:13.4]} 13. Bf1 {[%clk 0:09:47.1]} 13... b6 {[%clk 0:08:19.7]} 14. Bb2 {[%clk 0:09:29.6]} 14... Nb4 {[%clk 0:06:18.3]} 15. d5 {[%clk 0:09:29.7]} 15... Bxc2 {[%clk 0:06:09.6]} 16. Qd2 {[%clk 0:09:30.2]} 16... Qf4 {[%clk 0:06:07.1]} 17. Qc3 {[%clk 0:08:20.8]} 17... Qf6 {[%clk 0:06:07]} 18. Qd2 {[%clk 0:08:01.6]} 18... Qf4 {[%clk 0:05:49.6]} 19. Qc3 {[%clk 0:08:01.9]} 19... Qf6 {[%clk 0:05:50.8]} 20. Qd2 {[%clk 0:05:09.5]} 1/2-1/2\n",
+  "time_control": "600+2",
+  "end_time": 1706724261,
+  "rated": true,
+  "accuracies": {
+    "white": 98.22,
+    "black": 98.89
+  },
+  "tcn": "mC0Kgv5Qbs!TpxZJCJTJfHJsjs9Reg8!fe7TlBKBsB3Vab6LHfXPcjQzBJLkdlTDlsDTslTDlsDTsl",
+  "uuid": "aee57d4a-c061-11ee-8402-6cfe544c0428",
+  "initial_setup": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+  "fen": "r4rk1/p1p2pp1/1p1b1q1p/3P4/1n6/5N1P/PBbQ1PP1/1R2RBK1 b - -",
+  "time_class": "rapid",
+  "rules": "chess",
+  "white": {
+    "rating": 2624,
+    "result": "repetition",
+    "@id": "https://api.chess.com/pub/player/shimastream",
+    "username": "shimastream",
+    "uuid": "0c1e10ec-e61a-11ea-8309-b1ffcba27d11"
+  },
+  "black": {
+    "rating": 2764,
+    "result": "repetition",
+    "@id": "https://api.chess.com/pub/player/hikaru",
+    "username": "Hikaru",
+    "uuid": "6f4deb88-7718-11e3-8016-000000000000"
+  },
+  "eco": "https://www.chess.com/openings/Four-Knights-Game",
+  "tournament": "https://api.chess.com/pub/tournament/chessable-masters-play-in-4547624"
+}

@@ -1,0 +1,32 @@
+{
+  "url": "https://www.chess.com/game/live/66772419197",
+  "pgn": "[Event \"Live Chess\"]\n[Site \"Chess.com\"]\n[Date \"2023.01.06\"]\n[Round \"-\"]\n[White \"GothamChess\"]\n[Black \"1000EloMahtog\"]\n[Result \"1-0\"]\n[CurrentPosition \"rnb1kbnr/ppp2ppp/4p3/3p4/8/2P1PN2/PP2QPPP/RN3RK1 b kq -\"]\n[Timezone \"UTC\"]\n[ECO \"D00\"]\n[ECOUrl \"https://www.chess.com/openings/Queens-Pawn-Opening-Accelerated-London-System-2...e6-3.e3\"]\n[UTCDate \"2023.01.06\"]\n[UTCTime \"19:31:56\"]\n[WhiteElo \"2442\"]\n[BlackElo \"1688\"]\n[TimeControl \"600\"]\n[Termination \"GothamChess won by resignation\"]\n[StartTime \"19:31:56\"]\n[EndDate \"2023.01.06\"]\n[EndTime \"19:34:00\"]\n[Link \"https://www.chess.com/game/live/66772419197\"]\n\n1. d4 {[%clk 0:09:43.4]} 1... d5 {[%clk 0:09:05.1]} 2. Bf4 {[%clk 0:09:43.3]} 2... e6 {[%clk 0:09:04.9]} 3. e3 {[%clk 0:09:43.2]} 3... Qf6 {[%clk 0:08:36.1]} 4. Nf3 {[%clk 0:09:43.1]} 4... Qxf4 {[%clk 0:08:35.9]} 5. Bd3 {[%clk 0:09:43]} 5... Qxd4 {[%clk 0:08:35.6]} 6. O-O {[%clk 0:09:42.9]} 6... Qxd3 {[%clk 0:08:35.4]} 7. c3 {[%clk 0:09:42.8]} 7... Qe2 {[%clk 0:08:35.1]} 8. Qxe2 {[%clk 0:09:42.7]} 1-0\n",
+  "time_control": "600",
+  "end_time": 1673033640,
+  "rated": false,
+  "accuracies": {
+    "white": 22.71,
+    "black": 0
+  },
+  "tcn": "lBZJcD0Smu7TgvTDftDBegBtkstmdm",
+  "uuid": "c8c5b7b1-8df8-11ed-b9f6-78ac4409ff3c",
+  "initial_setup": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+  "fen": "rnb1kbnr/ppp2ppp/4p3/3p4/8/2P1PN2/PP2QPPP/RN3RK1 b kq -",
+  "time_class": "rapid",
+  "rules": "chess",
+  "white": {
+    "rating": 2442,
+    "result": "win",
+    "@id": "https://api.chess.com/pub/player/gothamchess",
+    "username": "GothamChess",
+    "uuid": "8ae1ef8a-0855-11e7-8024-000000000000"
+  },
+  "black": {
+    "rating": 1688,
+    "result": "resigned",
+    "@id": "https://api.chess.com/pub/player/1000elomahtog",
+    "username": "1000EloMahtog",
+    "uuid": "367d3c60-c32a-11e8-8038-000000000000"
+  },
+  "eco": "https://www.chess.com/openings/Queens-Pawn-Opening-Accelerated-London-System-2...e6-3.e3"
+}
