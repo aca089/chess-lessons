@@ -339,7 +339,11 @@ describe('extractErrorEvents against a real parsed fixture game', () => {
     expect(event?.userMove).toBe('Bd3')
     expect(event?.grade).toBe('blunder')
     expect(event?.fenBefore).toBe(game.moves[7]?.fenAfter) // fenBefore ply9 = fenAfter ply8
-    expect(event?.clockBefore).toBe(game.moves[7]?.clockSecs)
+    // clockBefore is the MOVER's (White's) own clock before ply 9, i.e. White's own prior
+    // move at ply 7 (0-indexed 6) -- NOT ply 8 (Black's move, the old buggy cross-side read).
+    // Raw %clk for ply 7 (White's 4th move, Nf3): 0:09:43.1 = 583.1s.
+    expect(event?.clockBefore).toBe(game.moves[6]?.clockSecs)
+    expect(event?.clockBefore).toBeCloseTo(583.1, 5)
     expect(event?.timeSpent).toBe(game.moves[8]?.timeSpentSecs)
     expect(event?.phase).toBe('opening') // ply 9 is within the 20-ply opening window
   })

@@ -139,10 +139,15 @@ export function extractErrorEvents(game: Game, username: string, evals: MoveEval
   return events
 }
 
-/** The clock reading before a ply's move: the previous ply's clockSecs, or the base time. */
+/**
+ * The mover's own clock reading before their ply-N move: their own clock after
+ * ply N-2 (two plies back, same side), or the base time for that side's first
+ * move. `moves[ply - 2]` (one ply back) is the *opponent's* move and must never
+ * be used here — see T021 / M1 review B2.
+ */
 function prevClockSecs(moves: GameMove[], ply: number, baseSecs: number): number {
-  const prevMove = moves[ply - 2]
-  return prevMove ? prevMove.clockSecs : baseSecs
+  const prevOwnMove = moves[ply - 3]
+  return prevOwnMove ? prevOwnMove.clockSecs : baseSecs
 }
 
 /**

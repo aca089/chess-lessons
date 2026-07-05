@@ -49,7 +49,11 @@ export function parseGame(raw: ChesscomGame): Game | ParseFailure {
   const timeControl = parseTimeControl(raw.time_control ?? headers.TimeControl ?? '')
 
   const moves: GameMove[] = []
-  let prevClockSecs = timeControl.baseSecs
+  // Each side's clock is independent — white's think time on ply N depends on white's
+  // own clock after ply N-2 (or the base time for white's first move), never black's
+  // clock. Track the two sides' "previous own clock" separately (see T021 / M1 review B1).
+  let prevWhiteClockSecs = timeControl.baseSecs
+  let prevBlackClockSecs = timeControl.baseSecs
   for (let i = 0; i < history.length; i++) {
     const move = history[i]
     const comment = comments[i]
@@ -60,7 +64,9 @@ export function parseGame(raw: ChesscomGame): Game | ParseFailure {
     if (clockSecs === undefined) {
       return fail(raw.uuid, `move ${i + 1} (${move.san}) missing %clk comment`)
     }
-    const timeSpentSecs = computeTimeSpent(prevClockSecs, clockSecs, timeControl.incrementSecs)
+    const isWhiteMove = i % 2 === 0
+    const prevOwnClockSecs = isWhiteMove ? prevWhiteClockSecs : prevBlackClockSecs
+    const timeSpentSecs = computeTimeSpent(prevOwnClockSecs, clockSecs, timeControl.incrementSecs)
     moves.push({
       ply: i + 1,
       san: move.san,
@@ -68,7 +74,11 @@ export function parseGame(raw: ChesscomGame): Game | ParseFailure {
       clockSecs,
       timeSpentSecs,
     })
-    prevClockSecs = clockSecs
+    if (isWhiteMove) {
+      prevWhiteClockSecs = clockSecs
+    } else {
+      prevBlackClockSecs = clockSecs
+    }
   }
 
   const white = raw.white ?? {
