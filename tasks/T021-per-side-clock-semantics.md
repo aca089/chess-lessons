@@ -2,8 +2,8 @@
 id: T021
 title: Fix per-side clock semantics (timeSpentSecs, clockBefore)
 phase: 3
-status: todo
-owner: ""
+status: in-progress
+owner: "implementer/sonnet/2026-07-05"
 depends_on: []
 ---
 
