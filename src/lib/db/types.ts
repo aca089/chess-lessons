@@ -1,0 +1,115 @@
+// Shared type definitions for the persistence layer.
+// No React imports in this module (see AGENTS.md conventions).
+//
+// These mirror the data model in docs/ARCHITECTURE.md. Other modules (pgn parser,
+// engine, diagnosis) own the logic that produces these values; this file only
+// describes the shapes Dexie persists.
+
+/** A single move within a normalized game, as parsed from PGN (see T004). */
+export interface GameMove {
+  san: string
+  fenAfter: string
+  /** Clock remaining after this move, in seconds. Undefined if PGN had no %clk. */
+  clockSecs?: number
+}
+
+/**
+ * Normalized, immutable game record. Player-agnostic (ADR-0006): keyed by the
+ * chess.com game uuid, shared across all local profiles.
+ */
+export interface GameRecord {
+  /** chess.com uuid — primary key. */
+  id: string
+  url: string
+  timeClass: string
+  timeControl: string
+  rated: boolean
+  eco?: string
+  endTime: number
+  white: { username: string; rating: number; result: string }
+  black: { username: string; rating: number; result: string }
+  termination?: string
+  moves: GameMove[]
+}
+
+export type AnalysisPass = 'shallow' | 'deep'
+
+/**
+ * Per-ply engine evaluation. Player-agnostic. Immutable per (gameId, ply, pass);
+ * a 'deep' write for a ply supersedes any 'shallow' row for the same ply.
+ */
+export interface MoveEval {
+  gameId: string
+  ply: number
+  pass: AnalysisPass
+  cp?: number
+  mate?: number
+  bestLine: string[]
+  depth: number
+}
+
+export type AnalysisStatus = 'pending' | 'shallow-done' | 'done'
+
+/** Tracks per-game pipeline progress so analysis can resume after a crash/reload. */
+export interface AnalysisStateRecord {
+  gameId: string
+  status: AnalysisStatus
+  updatedAt: number
+}
+
+/** A single evidenced occurrence of a leak in one of the user's games. */
+export interface LeakEvent {
+  gameId: string
+  ply: number
+  [key: string]: unknown
+}
+
+/**
+ * Derived, player-scoped diagnosis output. Recomputable from `games` + `moveEvals`
+ * at any time — never a source of truth.
+ */
+export interface LeakRecord {
+  /** Synthetic key: `${username}:${leakType}`. */
+  id?: string
+  username: string
+  leakType: string
+  events: LeakEvent[]
+  gamesAffected: number
+  eloCost: number
+  confidence: number
+  computedAt: number
+}
+
+export interface SrsState {
+  interval: number
+  ease: number
+  dueAt: number
+  reps: number
+}
+
+/** Player-scoped drill card generated from one of the user's mistakes. */
+export interface DrillCard {
+  id: string
+  username: string
+  fen: string
+  sideToMove: 'w' | 'b'
+  solutionLine: string[]
+  userMove: string
+  gameId: string
+  playedAt: number
+  srs: SrsState
+}
+
+/** One local profile. Keyed by username; multiple profiles may coexist. */
+export interface ProfileRecord {
+  username: string
+  rating?: number
+  lastSyncAt?: number
+  settings?: Record<string, unknown>
+}
+
+/** Singleton row selecting which profile is active. Always keyed by id 'singleton'. */
+export interface MetaRecord {
+  id: 'singleton'
+  activeUsername?: string
+}
