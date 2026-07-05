@@ -2,8 +2,8 @@
 id: T008
 title: Two-pass analysis pipeline
 phase: 2
-status: todo
-owner: ""
+status: in-progress
+owner: "implementer/sonnet/2026-07-05"
 depends_on: [T004, T005, T007]
 ---
 
