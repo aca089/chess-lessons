@@ -1,4 +1,7 @@
 // Feature extraction, motif classifier, leak aggregation.
 // No React imports in this module (see AGENTS.md conventions).
 // Populated by T010, T011, T012.
-export {}
+
+export * from './winprob'
+export * from './phase'
+export * from './events'
