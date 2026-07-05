@@ -52,3 +52,18 @@ the barrel `./app` (resolving to `src/app/index.ts`) triggers `tsc` error TS1149
 imports that would otherwise resolve through a differently-cased sibling should
 import the specific file directly (e.g. `./app/routes`) instead of the barrel.
 Imports of `../app` (the barrel) from *other* directories are unaffected.
+
+### 2026-07-05 · T006 · implementer/sonnet
+
+`src/engine/stockfishWorker.test.ts` (owned by T007, already `done`) fails in this
+worktree with `Error: Denied ID .../node_modules/stockfish/bin/stockfish-18-lite.js?url`
+from Vite's dep-transform step. Confirmed pre-existing, unrelated to T006, and purely a
+worktree artifact: (1) reproduces identically with T006's changes stashed out; (2)
+`node_modules` inside this worktree is empty (0 entries) — the real install (269
+top-level packages) lives only in the main repo checkout; (3) running the exact same
+test directly against the main checkout (`C:/Users/atulc/Documents/chess`, real
+`node_modules`) passes cleanly, 8/8. So this is Vite's fs-serve boundary rejecting a
+`?url` import that resolves outside the worktree root, not a code defect — it will not
+reproduce on `main`. All other 9 test files (77 tests) pass in the worktree;
+`npm run typecheck`, `npm run lint`, and `npm run build` are all clean there too. Not
+fixed here (out of T006's `## Files` scope); no action needed on `main`.
