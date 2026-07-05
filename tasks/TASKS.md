@@ -16,7 +16,7 @@ Keep in sync with task-file frontmatter. Statuses: `todo` · `in-progress` · `b
 | [T010](T010-feature-extraction.md) | Per-game error event extraction | 3 | done | implementer/sonnet/2026-07-05 | T008 |
 | [T011](T011-motif-classifier.md) | Tactical motif classifier | 3 | done | implementer/sonnet/2026-07-05 | T010 |
 | [T012](T012-leak-aggregation.md) | Leak aggregation and ranking | 3 | done | implementer/sonnet/2026-07-05 | T010, T011 |
-| [T013](T013-report-screen.md) | Leak report screen | 4 | todo | | T002, T012 |
+| [T013](T013-report-screen.md) | Leak report screen | 4 | in-progress | implementer/sonnet/2026-07-05 | T002, T012 |
 | [T014](T014-leak-detail.md) | Leak detail with evidence positions | 4 | todo | | T013 |
 | [T015](T015-drill-generation.md) | Drill generation from mistakes | 5 | todo | | T012 |
 | [T016](T016-drill-ui.md) | Drill screen with interactive board | 5 | todo | | T014, T015 |

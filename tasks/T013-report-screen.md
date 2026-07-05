@@ -2,8 +2,8 @@
 id: T013
 title: Leak report screen
 phase: 4
-status: todo
-owner: ""
+status: in-progress
+owner: "implementer/sonnet/2026-07-05"
 depends_on: [T002, T012]
 ---
 
