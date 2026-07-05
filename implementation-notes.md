@@ -43,6 +43,17 @@ During T001 a duplicate/nested agent race occurred: a subagent spawned an unauth
 
 During the wave-2 parallel dispatch (T002/T003/T004/T005/T007), a session-limit interruption left ~24 stray git worktrees behind, 5 of them still held by live background `claude` processes that never received a stop signal (pre-dating the implementer hardening above, so some had spawned nested agents). Confirmed via `git merge-base --is-ancestor` that only one stray claim commit (T005) had actually merged into `main` — harmless metadata, left in place rather than rewriting history. Resolved by killing the 5 leftover processes (confirmed via OS process check before terminating), force-removing their now-unlocked worktrees and branches, and restoring main's working tree (uncommitted dependency-install noise) to match committed state. Also added a vitest `exclude` for `.claude/worktrees/**` (see chore commit) since the default test glob was picking up every worktree's copy of `sample.test.ts`, inflating `npm run check` output non-deterministically as worktrees come and go.
 
+### 2026-07-05 · T008 · implementer/sonnet · worktree missing node_modules
+
+A parallel-agent worktree (`.claude/worktrees/agent-a503a3e84af7d150e`) had no `node_modules` of
+its own. Module resolution for the `?url` imports in `src/engine/stockfishAssets.ts`
+(`stockfish/bin/*.js?url`) then reached outside Vite's project root into the main repo's
+`node_modules`, which Vite's dev-server file-access allowlist denies — `stockfishWorker.test.ts`
+failed with `Denied ID .../node_modules/stockfish/...`, reproducing identically even with none of
+T008's own files present (i.e. unrelated to T008's code). Fixed by running `npm install` inside
+the worktree before the gate; if you land in a fresh worktree and see "Denied ID" errors pointing
+at a *different* checkout's `node_modules` path, this is the cause — install locally first.
+
 ### 2026-07-04 · T002 · implementer/sonnet
 
 On Windows (and macOS, both case-insensitive filesystems), `src/App.tsx` importing
