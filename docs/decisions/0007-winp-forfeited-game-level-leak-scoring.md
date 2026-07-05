@@ -3,6 +3,9 @@
 - Status: proposed
 - Date: 2026-07-05
 - Author: Atul (product owner, relayed via the orchestrating session) + implementer/sonnet (T025)
+- Revised: 2026-07-05 by implementer/sonnet (T028) — corrected the leak #2 timeout paragraph below,
+  which the M1 re-review (finding N1) found self-contradictory; still `proposed`, awaiting user
+  acceptance of this corrected version.
 
 ## Context
 
@@ -61,16 +64,18 @@ auditable primitive (`resultToWinP`) — not a threshold change to the existing 
   only in which milestone anchors the "before" side and in the fact #7 is grouped by material
   signature rather than pooled game-wide. Analogous scope to #5/#6 per this task's brief.
 
-- **Leak #2 (time-pressure errors) timeout clause reviewed for consistency:** the existing code
-  already computes `100 - winPBeforeTimeout` for a timeout loss from a winP ≥ 50 position — this
-  is already "win probability forfeited at the moment of the loss-on-time" in the same spirit as
-  #5/#7 above (winP at the qualifying moment minus the actual result's winP of 0, i.e.
-  `winPBeforeTimeout − 0 = winPBeforeTimeout`... but the code uses `100 - winPBeforeTimeout`
-  because a "loss" there is scored as the winP the *opponent* denied the player, which is the same
-  number arithmetically only when interpreted as "points forfeited relative to the pre-timeout
-  position" from the timeout side). No change made: this clause already follows the winP-forfeited
-  philosophy and predates this ADR; it is left as-is and only reviewed here per the task's
-  acceptance criterion.
+- **Leak #2 (time-pressure errors) timeout clause — corrected (T028):** the original text of this
+  bullet claimed the existing code (`100 - winPBeforeTimeout`) was already consistent with the
+  winP-forfeited philosophy; that claim was wrong; M1 re-review finding N1
+  (`docs/reviews/M1-re-review-2026-07-05.md`) caught it before user acceptance. A timeout loss
+  cashes out at `resultToWinP('timeout') = 0`, so the win probability actually forfeited is
+  `winPBeforeTimeout − 0 = winPBeforeTimeout` — the same shape as leaks #5 and #7 above, with no
+  qualifying-milestone winP other than `winPBeforeTimeout` itself. The old code instead charged
+  `100 - winPBeforeTimeout`, which is the mirror image: it charges *more* the *worse* the position
+  was before the timeout (up to 50 at winP 50) and *less* the *better* it was (down to a mere 5 at
+  winP 95) — inverted relative to the intended "you were winning and still lost" signal, and equal
+  to the corrected formula only at the single point winP = 50. The corrected code charges
+  `winPBeforeTimeout` directly, still gated on `winPBeforeTimeout ≥ 50`.
 
 `gameLevelEvent()`'s `drop` parameter is no longer hardcoded to `0` for leaks #5/#6/#7 — callers
 compute the game's own forfeited-winP number per the formulas above and pass it through the same

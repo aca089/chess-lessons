@@ -135,6 +135,23 @@ describe('detectTimePressureErrors (leak #2)', () => {
     const [, leak2] = detectLeaks([game])
     expect(leak2?.events).toHaveLength(0)
   })
+
+  it('charges the winP actually forfeited (winPBeforeTimeout), not the inverted 100 - winPBeforeTimeout (ADR-0007/T028)', () => {
+    // A timeout from winP 90 (nearly winning) forfeits 90 points of win probability down to the
+    // loss result's winP of 0 -- it must cost 90, not the old inverted 100 - 90 = 10.
+    const game = makeGame({ lostOnTime: true, winPBeforeTimeout: 90, errors: makeErrors({ result: 'timeout' }) })
+    const [, leak2] = detectLeaks([game])
+    expect(leak2?.pointsLost).toBe(90)
+  })
+
+  it('charges an equal-position timeout (winP 50) the same 50 points either formula would give', () => {
+    // winP = 50 is the fixed point where the old inverted formula and the correct one agree --
+    // asserting it still holds guards against a future regression that reintroduces the inversion
+    // undetected at this value.
+    const game = makeGame({ lostOnTime: true, winPBeforeTimeout: 50, errors: makeErrors({ result: 'timeout' }) })
+    const [, leak2] = detectLeaks([game])
+    expect(leak2?.pointsLost).toBe(50)
+  })
 })
 
 describe('detectHangingPieces (leak #3)', () => {
@@ -715,6 +732,10 @@ describe('resultToWinP (ADR-0007)', () => {
     expect(resultToWinP('agreed')).toBe(50)
     expect(resultToWinP('repetition')).toBe(50)
     expect(resultToWinP('insufficient')).toBe(50)
+  })
+
+  it('maps the 50-move-rule draw code to 50 (re-review minor 3)', () => {
+    expect(resultToWinP('50move')).toBe(50)
   })
 
   it('maps loss enums to 0', () => {

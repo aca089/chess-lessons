@@ -31,5 +31,5 @@ Keep in sync with task-file frontmatter. Statuses: `todo` · `in-progress` · `b
 | [T025](T025-game-level-leak-scoring.md) | Score/detect game-level leaks (#5/#6/#7) + proposed ADR | 3 | done | implementer/sonnet/2026-07-05 | T023 |
 | [T026](T026-mate-pattern-fixture.md) | Complete mate-pattern fixture set (T011 AC remedy) | 3 | done | implementer/sonnet/2026-07-05 | — |
 | [T027](T027-m1-revalidation.md) | Re-run M1 real-data validation after review fixes | 3 | done | implementer/sonnet/2026-07-05 | T021, T022, T023, T024, T025, T026 |
-| [T028](T028-timeout-cost-inversion.md) | Fix leak #2 timeout cost inversion + ADR-0007 correction | 3 | in-progress | implementer/sonnet/2026-07-05 | — |
+| [T028](T028-timeout-cost-inversion.md) | Fix leak #2 timeout cost inversion + ADR-0007 correction | 3 | done | implementer/sonnet/2026-07-05 | — |
 | [T029](T029-pipeline-diagnosis-wiring.md) | Shipped pipeline→diagnosis wiring (GameLeakInput + final eval) | 3 | todo | | — |

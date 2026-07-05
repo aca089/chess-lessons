@@ -260,7 +260,14 @@ function cappedPointsLost(event: ErrorEvent): number {
 }
 
 /** Chess.com per-player result strings that count as a draw for the winP-forfeited mapping. */
-const DRAW_RESULTS = new Set(['stalemate', 'agreed', 'repetition', 'insufficient', 'timevsinsufficient'])
+const DRAW_RESULTS = new Set([
+  'stalemate',
+  'agreed',
+  'repetition',
+  'insufficient',
+  'timevsinsufficient',
+  '50move',
+])
 
 /**
  * Maps a chess.com per-player result string to a win probability (ADR-0007): win -> 100, any draw
@@ -316,9 +323,12 @@ function detectTimePressureErrors(games: GameLeakInput[]): LeakCandidate {
     if (game.lostOnTime && (game.winPBeforeTimeout ?? 0) >= 50) {
       const lastPly =
         game.errors.events.length > 0 ? Math.max(...game.errors.events.map((e) => e.ply)) : 0
+      // Per ADR-0007 (corrected): the timeout loss cashes out at winP 0, so the win probability
+      // forfeited is `winPBeforeTimeout - 0 = winPBeforeTimeout` — not `100 - winPBeforeTimeout`,
+      // which inverted the charge (see T028 / M1 re-review finding N1).
       hits.push({
         game,
-        event: gameLevelEvent(game.gameId, lastPly, 100 - (game.winPBeforeTimeout ?? 0), 'middlegame'),
+        event: gameLevelEvent(game.gameId, lastPly, game.winPBeforeTimeout ?? 0, 'middlegame'),
       })
     }
   }
