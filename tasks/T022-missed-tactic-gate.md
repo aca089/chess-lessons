@@ -2,8 +2,8 @@
 id: T022
 title: Leak #4 tactic gate and pin/skewer tightening
 phase: 3
-status: todo
-owner: ""
+status: in-progress
+owner: "implementer/sonnet/2026-07-05"
 depends_on: []
 ---
 
