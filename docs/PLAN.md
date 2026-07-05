@@ -44,4 +44,5 @@ Diagnosis before report UI (phases 3 before 4) because M1 is the riskiest bet: i
 
 ## Status
 
-Planning complete (2026-07-04). No implementation started. Next action: an implementation agent claims T001.
+- Phases 0–3 (T001–T012) implemented (2026-07-04/05).
+- **M1 review (2026-07-05): NEEDS WORK** — [docs/reviews/M1-review-2026-07-05.md](reviews/M1-review-2026-07-05.md). Phase 4 is gated until follow-ups T021, T022, T023, and T027 (re-validation) are done; T024–T026 are non-gating majors that must land before M2. T025 contains a proposed-ADR decision for the user (scoring of game-level leaks).
