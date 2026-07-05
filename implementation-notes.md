@@ -25,7 +25,24 @@ Everything smaller: log it here and continue.
 
 ## Deviations
 
-_(none yet)_
+### 2026-07-05 · T022 · implementer/sonnet
+
+- **Expected:** taxonomy leak #4 gate — "engine best line wins >=2 pts of material or mates" —
+  doesn't specify how "wins >=2 pts" is computed (eval cp swing vs. material diff).
+- **Found:** the task context flagged this ambiguity directly and asked for a documented pick
+  (deep eval swing vs. material diff via `applyLine`), escalating via ADR only if a new threshold
+  outside the taxonomy was needed.
+- **Did:** picked **material diff** — apply `bestLine` from `fenBefore` (`applyLine`) and diff
+  `mover material − opponent material` before vs. after the full line, gated at >=2 net points
+  (`materialSwing` in `leaks.ts`), OR `applied.endsInMate`. Rationale: the eval-cp route would
+  conflate positional compensation with material and let purely positional "improves the
+  position but wins nothing concrete" lines through the tactic gate — material diffing is the
+  more conservative, more directly auditable reading of "wins pts of material". No new numeric
+  threshold was introduced (2 pts is the taxonomy's own number), so no ADR is needed — this is a
+  wording clarification of an already-specified threshold, not a new one.
+- **Follow-up:** none. If a future motif fixture needs a >=2pt swing measured mid-line rather
+  than end-to-end (e.g. a line that wins material then gives it back), revisit `materialSwing`'s
+  "final position only" comparison.
 
 ## Gotchas and environment notes
 

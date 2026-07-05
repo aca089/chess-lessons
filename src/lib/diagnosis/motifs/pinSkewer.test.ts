@@ -43,4 +43,34 @@ describe('isPinOrSkewer', () => {
     const c = new Chess('4k3/8/8/8/8/8/8/N3K3 w - - 0 1')
     expect(isPinOrSkewer(c, 'w')).toBe(false)
   })
+
+  it('is false for a pawn-in-front-of-pawn alignment (no tactical value, M1 review B3)', () => {
+    const before = new Chess('4k3/8/4p3/8/4p3/8/6K1/7R w - - 0 1')
+    before.move('Re1')
+    expect(isPinOrSkewer(before, 'w')).toBe(false)
+  })
+
+  it('is false when the front piece outvalues the piece behind it (not a genuine skewer)', () => {
+    // Rook aligns queen(front) -> knight(behind): capturing/attacking the
+    // queen does not threaten to win the lesser knight behind it.
+    const c = new Chess('4k3/8/8/8/2q1n3/8/6K1/R7 w - - 0 1')
+    c.move('Ra4')
+    expect(isPinOrSkewer(c, 'w')).toBe(false)
+  })
+
+  it('is false when the alignment already existed before the key move (not created/exploited)', () => {
+    const before = new Chess('4k3/8/4n3/8/8/8/6K1/4R3 w - - 0 1')
+    const after = new Chess(before.fen())
+    const move = after.move('Kf3')
+    // The rook-knight-king pin on the e-file predates this unrelated king
+    // move; the mover neither created nor newly exploited it.
+    expect(isPinOrSkewer(after, 'w', before, move.to)).toBe(false)
+  })
+
+  it('is true when the mover newly creates the alignment with the key move (positive control)', () => {
+    const before = new Chess('4k3/8/4n3/8/8/8/6K1/7R w - - 0 1')
+    const after = new Chess(before.fen())
+    const move = after.move('Re1')
+    expect(isPinOrSkewer(after, 'w', before, move.to)).toBe(true)
+  })
 })
