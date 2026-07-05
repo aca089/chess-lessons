@@ -2,8 +2,8 @@
 id: T025
 title: Score and detect game-level leaks (#5/#6/#7) meaningfully
 phase: 3
-status: todo
-owner: ""
+status: in-progress
+owner: implementer/sonnet/2026-07-05
 depends_on: [T023]
 ---
 
