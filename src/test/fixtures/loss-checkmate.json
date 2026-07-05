@@ -1,0 +1,32 @@
+{
+  "url": "https://www.chess.com/game/live/66772965067",
+  "pgn": "[Event \"Live Chess\"]\n[Site \"Chess.com\"]\n[Date \"2023.01.06\"]\n[Round \"-\"]\n[White \"GothamChess\"]\n[Black \"1000EloMahtog\"]\n[Result \"0-1\"]\n[CurrentPosition \"rnb1kbnr/ppp2ppp/4p3/3p4/3P4/2P5/PP3PPP/RN2q1K1 w kq -\"]\n[Timezone \"UTC\"]\n[ECO \"D00\"]\n[ECOUrl \"https://www.chess.com/openings/Queens-Pawn-Opening-Accelerated-London-System-2...e6-3.e3\"]\n[UTCDate \"2023.01.06\"]\n[UTCTime \"19:40:08\"]\n[WhiteElo \"2442\"]\n[BlackElo \"1688\"]\n[TimeControl \"600\"]\n[Termination \"1000EloMahtog won by checkmate\"]\n[StartTime \"19:40:08\"]\n[EndDate \"2023.01.06\"]\n[EndTime \"19:40:52\"]\n[Link \"https://www.chess.com/game/live/66772965067\"]\n\n1. d4 {[%clk 0:09:56.2]} 1... d5 {[%clk 0:09:27]} 2. Bf4 {[%clk 0:09:56.1]} 2... e6 {[%clk 0:09:26.8]} 3. e3 {[%clk 0:09:56]} 3... Qf6 {[%clk 0:09:26.4]} 4. Nf3 {[%clk 0:09:55.9]} 4... Qxf4 {[%clk 0:09:26.1]} 5. Bd3 {[%clk 0:09:55.8]} 5... Qxf3 {[%clk 0:09:25.9]} 6. O-O {[%clk 0:09:55.7]} 6... Qxe3 {[%clk 0:09:25.7]} 7. c3 {[%clk 0:09:55.6]} 7... Qxd3 {[%clk 0:09:25.5]} 8. Qe2 {[%clk 0:09:55.5]} 8... Qxe2 {[%clk 0:09:25.3]} 9. Re1 {[%clk 0:09:55.4]} 9... Qxe1# {[%clk 0:09:25.1]} 0-1\n",
+  "time_control": "600",
+  "end_time": 1673034052,
+  "rated": false,
+  "accuracies": {
+    "white": 6.74,
+    "black": 15.52
+  },
+  "tcn": "lBZJcD0Smu7TgvTDftDvegvuksutdmtmfeme",
+  "uuid": "ed758b8e-8df9-11ed-b9f6-78ac4409ff3c",
+  "initial_setup": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+  "fen": "rnb1kbnr/ppp2ppp/4p3/3p4/3P4/2P5/PP3PPP/RN2q1K1 w kq -",
+  "time_class": "rapid",
+  "rules": "chess",
+  "white": {
+    "rating": 2442,
+    "result": "checkmated",
+    "@id": "https://api.chess.com/pub/player/gothamchess",
+    "username": "GothamChess",
+    "uuid": "8ae1ef8a-0855-11e7-8024-000000000000"
+  },
+  "black": {
+    "rating": 1688,
+    "result": "win",
+    "@id": "https://api.chess.com/pub/player/1000elomahtog",
+    "username": "1000EloMahtog",
+    "uuid": "367d3c60-c32a-11e8-8038-000000000000"
+  },
+  "eco": "https://www.chess.com/openings/Queens-Pawn-Opening-Accelerated-London-System-2...e6-3.e3"
+}
