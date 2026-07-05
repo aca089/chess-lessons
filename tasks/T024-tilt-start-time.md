@@ -2,8 +2,8 @@
 id: T024
 title: Tilt window from game start time, not end time
 phase: 3
-status: todo
-owner: ""
+status: in-progress
+owner: "implementer/sonnet/2026-07-05"
 depends_on: [T021]
 ---
 
