@@ -2,8 +2,8 @@
 id: T009
 title: Analysis progress screen
 phase: 2
-status: todo
-owner: ""
+status: in-progress
+owner: "implementer/sonnet/2026-07-05"
 depends_on: [T006, T008]
 ---
 
