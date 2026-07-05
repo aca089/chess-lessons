@@ -30,6 +30,17 @@ npm run check   # typecheck + lint + test — the definition-of-done gate
 npm test        # vitest in watch mode
 ```
 
+## If an agent run goes off the rails
+
+Human runbook for runaway/confused agent sessions (duplicate spawns, agents fighting each other, unexplained churn):
+
+1. **Stop the burn.** Stop the misbehaving session(s) in the sidebar (Esc / stop button — subagents die with their parent). Pause the `chess-board-watchdog` scheduled task so it doesn't re-dispatch within the hour. Nothing else in this project runs on its own; after these two steps, token usage is zero.
+2. **Don't interrogate the broken session.** A derailed context produces expensive, unreliable self-diagnosis. Kill first.
+3. **Post-mortem in a fresh planning session** (Fable/Opus): describe when it happened and what looked wrong. The session can reconstruct the rest from `git log`/`git status`, task frontmatter claims, `implementation-notes.md`, and past session transcripts.
+4. **Damage check is one command:** `git status` — the claim protocol keeps `main` clean, so damage is limited to untracked debris and wasted tokens. Resume with `/goal` (or resume the watchdog) once the cause is fixed and logged.
+
+Precedent: the T001 incident post-mortem in [implementation-notes.md](implementation-notes.md) (Gotchas section).
+
 ## Status
 
 Scaffold complete ([T001](tasks/T001-project-scaffold.md)). See [tasks/TASKS.md](tasks/TASKS.md) for board status.
