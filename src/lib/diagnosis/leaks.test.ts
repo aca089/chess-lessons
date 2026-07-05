@@ -137,8 +137,76 @@ describe('detectTimePressureErrors (leak #2)', () => {
 })
 
 describe('detectHangingPieces (leak #3)', () => {
-  it('flags a blunder whose best reply is a plain material capture', () => {
-    // King and rook only, best line is a quiet king move (no fork/pin/mate) -> material-capture fallback.
+  it('flags a blunder whose best reply wins an undefended piece (>=3pts) via a single capture', () => {
+    // Rook on d1 captures an undefended bishop on d4 (no black piece attacks d4).
+    const game = makeGame({
+      errors: makeErrors({
+        events: [
+          makeEvent({
+            grade: 'blunder',
+            fenBefore: '4k3/8/8/8/3b4/8/8/3RK3 w - - 0 1',
+            bestLine: ['Rxd4'],
+          }),
+        ],
+      }),
+    })
+    const [, , leak3] = detectLeaks([game])
+    expect(leak3?.leakType).toBe('hanging-pieces')
+    expect(leak3?.events).toHaveLength(1)
+  })
+
+  it('flags a blunder whose best reply wins an underdefended piece (defender too weak to make the trade even)', () => {
+    // Queen on d4 defended only by a pawn on c7 (out of reach after the trade); rook captures the
+    // queen (9) and even after losing the rook (5) to the pawn's recapture nets +4 -> underdefended.
+    const game = makeGame({
+      errors: makeErrors({
+        events: [
+          makeEvent({
+            grade: 'blunder',
+            fenBefore: '4k3/2p5/8/8/3q4/8/8/3RK3 w - - 0 1',
+            bestLine: ['Rxd4'],
+          }),
+        ],
+      }),
+    })
+    const [, , leak3] = detectLeaks([game])
+    expect(leak3?.events).toHaveLength(1)
+  })
+
+  it('does not flag a blunder whose best reply is a fork (that is leak #4, not #3 — non-capture key move)', () => {
+    const game = makeGame({
+      errors: makeErrors({
+        events: [
+          makeEvent({
+            grade: 'blunder',
+            fenBefore: '4k3/3r1r2/8/8/2N5/8/8/4K3 w - - 0 1',
+            bestLine: ['Ne5'],
+          }),
+        ],
+      }),
+    })
+    const [, , leak3] = detectLeaks([game])
+    expect(leak3?.events).toHaveLength(0)
+  })
+
+  it('does not flag a defended victim where the trade is even/losing for the attacker (near-miss)', () => {
+    // Bishop on d6 defended by two pawns; rook (5) capturing it (3) nets -2, not >=3.
+    const game = makeGame({
+      errors: makeErrors({
+        events: [
+          makeEvent({
+            grade: 'blunder',
+            fenBefore: '4k3/2p1p3/3b4/8/8/8/8/3RK3 w - - 0 1',
+            bestLine: ['Rxd6'],
+          }),
+        ],
+      }),
+    })
+    const [, , leak3] = detectLeaks([game])
+    expect(leak3?.events).toHaveLength(0)
+  })
+
+  it('does not flag a non-capture best line (near-miss: no single capture at all)', () => {
     const game = makeGame({
       errors: makeErrors({
         events: [
@@ -151,18 +219,34 @@ describe('detectHangingPieces (leak #3)', () => {
       }),
     })
     const [, , leak3] = detectLeaks([game])
-    expect(leak3?.leakType).toBe('hanging-pieces')
-    expect(leak3?.events).toHaveLength(1)
+    expect(leak3?.events).toHaveLength(0)
   })
 
-  it('does not flag a blunder whose best reply is a fork (that is leak #4, not #3)', () => {
+  it('does not flag a multi-move win where the key move itself is not a capture (near-miss)', () => {
+    // Fork sequence: key move Ne5 is a quiet threat, material is only won two moves later.
     const game = makeGame({
       errors: makeErrors({
         events: [
           makeEvent({
             grade: 'blunder',
             fenBefore: '4k3/3r1r2/8/8/2N5/8/8/4K3 w - - 0 1',
-            bestLine: ['Ne5'],
+            bestLine: ['Ne5', 'Kd8', 'Nxd7'],
+          }),
+        ],
+      }),
+    })
+    const [, , leak3] = detectLeaks([game])
+    expect(leak3?.events).toHaveLength(0)
+  })
+
+  it('does not flag a capture below the 3pt bar (pawn capture)', () => {
+    const game = makeGame({
+      errors: makeErrors({
+        events: [
+          makeEvent({
+            grade: 'blunder',
+            fenBefore: '4k3/8/8/3p4/8/8/8/3RK3 w - - 0 1',
+            bestLine: ['Rxd5'],
           }),
         ],
       }),
@@ -264,6 +348,71 @@ describe('detectMissedTactics (leak #4)', () => {
     const candidates = detectLeaks([game])
     const mateLeak = candidates.find((c) => c.leakType === 'missed-tactics:mate-pattern')
     expect(mateLeak?.events).toHaveLength(1)
+  })
+
+  it('excludes an event already claimed by leak #3 (hanging pieces) — no double-counting', () => {
+    // Same fixture as the leak #3 "undefended piece" test: this event clears leak #4's own
+    // tactic gate too (material swing 3 >= 2) and would classify as the material-capture
+    // fallback motif, but the taxonomy's disjointness rule means it must appear in #3 only.
+    const game = makeGame({
+      errors: makeErrors({
+        events: [
+          makeEvent({
+            grade: 'blunder',
+            fenBefore: '4k3/8/8/8/3b4/8/8/3RK3 w - - 0 1',
+            bestLine: ['Rxd4'],
+          }),
+        ],
+      }),
+    })
+    const candidates = detectLeaks([game])
+    const missedTacticsLeaks = candidates.filter((c) => c.leakType.startsWith('missed-tactics:'))
+    expect(missedTacticsLeaks.every((leak) => leak.events.length === 0)).toBe(true)
+  })
+})
+
+describe('leak #3 / leak #4 disjointness', () => {
+  it('no event id (gameId+ply) appears in both hanging-pieces and any missed-tactics:* leak', () => {
+    const hangingGame = makeGame({
+      gameId: 'ghang',
+      errors: makeErrors({
+        gameId: 'ghang',
+        events: [
+          makeEvent({ gameId: 'ghang', ply: 5, fenBefore: '4k3/8/8/8/3b4/8/8/3RK3 w - - 0 1', bestLine: ['Rxd4'] }),
+        ],
+      }),
+    })
+    const forkGame = makeGame({
+      gameId: 'gfork',
+      errors: makeErrors({
+        gameId: 'gfork',
+        events: [
+          makeEvent({
+            gameId: 'gfork',
+            ply: 7,
+            fenBefore: '4k3/3r1r2/8/8/2N5/8/8/4K3 w - - 0 1',
+            bestLine: ['Ne5', 'Kd8', 'Nxd7'],
+          }),
+        ],
+      }),
+    })
+    const candidates = detectLeaks([hangingGame, forkGame])
+    const hangingIds = new Set(
+      (candidates.find((c) => c.leakType === 'hanging-pieces')?.events ?? []).map(
+        (e) => `${e.gameId}:${e.ply}`,
+      ),
+    )
+    const missedTacticIds = new Set(
+      candidates
+        .filter((c) => c.leakType.startsWith('missed-tactics:'))
+        .flatMap((c) => c.events)
+        .map((e) => `${e.gameId}:${e.ply}`),
+    )
+    for (const id of hangingIds) {
+      expect(missedTacticIds.has(id)).toBe(false)
+    }
+    expect(hangingIds.size).toBeGreaterThan(0)
+    expect(missedTacticIds.size).toBeGreaterThan(0)
   })
 })
 
