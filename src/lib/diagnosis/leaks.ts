@@ -105,6 +105,24 @@ export interface GameLeakInput {
    * pattern as `winPAtPly20`, since raw per-ply evals live outside this module's scope.
    */
   winPAtEndgameEntry?: number
+  /**
+   * Material signature (R-ending/pawn-ending/minor-piece/Q-ending) of the position at endgame
+   * entry, for leak #7's per-signature grouping — the game-level rule ("endgame entered with winP
+   * >= 60 but game not won") does not require an endgame-phase mistake/blunder event to exist, so
+   * this cannot be read off an `ErrorEvent`; the caller computes it from the same endgame-entry FEN
+   * used to derive `winPAtEndgameEntry` (`phase.ts`'s `materialSignature`). Games missing this
+   * signal are conservatively excluded from leak #7 rather than guessed at (same pattern as
+   * `winPAtEndgameEntry` itself).
+   */
+  endgameEntryMaterialSignature?: MaterialSignature
+  /**
+   * Player's own winP at the moment `reachedWinning` (events.ts) first became true — i.e. the winP
+   * reading of the second of the two consecutive qualifying moves, per leak #5's "sustained 2+
+   * moves" gate. Only meaningful when `errors.reachedWinning` is true; used by ADR-0007 to score
+   * what was actually given up after reaching a winning position. Caller-supplied, same pattern as
+   * `winPAtPly20`/`winPAtEndgameEntry`.
+   */
+  winPAtPeakSustained?: number
   errors: GameErrorRecord
 }
 
@@ -241,6 +259,21 @@ function cappedPointsLost(event: ErrorEvent): number {
   return Math.min(event.drop, 100)
 }
 
+/** Chess.com per-player result strings that count as a draw for the winP-forfeited mapping. */
+const DRAW_RESULTS = new Set(['stalemate', 'agreed', 'repetition', 'insufficient', 'timevsinsufficient'])
+
+/**
+ * Maps a chess.com per-player result string to a win probability (ADR-0007): win -> 100, any draw
+ * enum -> 50, anything else (loss enums: checkmated/timeout/resigned/abandoned/lose, etc.) -> 0.
+ * This is the "what the game's own final result actually cashed out at" side of the winP-forfeited
+ * formulas below — distinct from `winP(cp)` (ADR-0004), which converts engine centipawn scores.
+ */
+export function resultToWinP(result: string): number {
+  if (result === 'win') return 100
+  if (DRAW_RESULTS.has(result)) return 50
+  return 0
+}
+
 /** A placeholder event for game-level leaks (5, 6, 7, 8) that have no single offending ply. */
 function gameLevelEvent(gameId: string, ply: number, drop: number, phase: ErrorEvent['phase']): ErrorEvent {
   return {
@@ -350,7 +383,13 @@ function detectMissedTactics(games: GameLeakInput[]): LeakCandidate[] {
   return candidates
 }
 
-/** Leak #5: game reached winP >= 85 sustained but result wasn't a win. */
+/**
+ * Leak #5: game reached winP >= 85 sustained but result wasn't a win. Cost (ADR-0007) is the win
+ * probability actually forfeited: `winPAtPeakSustained - resultToWinP(result)`, clamped >= 0 —
+ * "what was actually given up after reaching a winning position." Games without a
+ * `winPAtPeakSustained` signal conservatively score 0 (still flagged/counted, just no points
+ * attributed) rather than guessing.
+ */
 function detectConversionFailure(games: GameLeakInput[]): LeakCandidate {
   const hits: Hit[] = []
   for (const game of games) {
@@ -360,12 +399,22 @@ function detectConversionFailure(games: GameLeakInput[]): LeakCandidate {
     // (or ply 0 if the game had none) so the leak is still auditable via gameId.
     const anchorPly =
       game.errors.events.length > 0 ? Math.max(...game.errors.events.map((e) => e.ply)) : 0
-    hits.push({ game, event: gameLevelEvent(game.gameId, anchorPly, 0, 'middlegame') })
+    const forfeited =
+      game.winPAtPeakSustained !== undefined
+        ? Math.max(0, game.winPAtPeakSustained - resultToWinP(game.errors.result))
+        : 0
+    hits.push({ game, event: gameLevelEvent(game.gameId, anchorPly, forfeited, 'middlegame') })
   }
   return buildCandidate('conversion-failure', hits, games.length)
 }
 
-/** Leak #6: ECO family (first 3 chars) with >=5 games AND (avg winP at ply 20 <= 40 OR score <= 30%). */
+/**
+ * Leak #6: ECO family (first 3 chars) with >=5 games AND (avg winP at ply 20 <= 40 OR score <=
+ * 30%). Cost (ADR-0007) is per-game: `max(0, 50 - winPAtPly20)` — how far behind an even position
+ * the opening left the player in that game, floored at 0 so games with a fine (or missing)
+ * winP-at-20 signal simply contribute 0 rather than negative "insurance" points (a family can
+ * still trigger via the score-only clause with some/all games scoring 0 here).
+ */
 function detectOpeningLeaks(games: GameLeakInput[]): LeakCandidate[] {
   const byFamily = new Map<string, GameLeakInput[]>()
   for (const game of games) {
@@ -390,32 +439,50 @@ function detectOpeningLeaks(games: GameLeakInput[]): LeakCandidate[] {
       score <= OPENING_LEAK_SCORE_THRESHOLD
     if (!triggered) continue
 
-    const hits = familyGames.map((g) => ({ game: g, event: gameLevelEvent(g.gameId, 20, 0, 'opening') }))
+    const hits = familyGames.map((g) => {
+      const forfeited = g.winPAtPly20 !== undefined ? Math.max(0, 50 - g.winPAtPly20) : 0
+      return { game: g, event: gameLevelEvent(g.gameId, 20, forfeited, 'opening') }
+    })
     candidates.push(buildCandidate(`opening-leak:${family}`, hits, games.length))
   }
   return candidates
 }
 
-/** Leak #7: endgame entered with winP >= 60 but game not won, grouped by material signature. */
+/**
+ * Leak #7: endgame entered with winP >= 60 but game not won, grouped by material signature. Per
+ * the taxonomy this is a purely game-level rule ("endgame entered with winP >= 60 but game not
+ * won") — it does not require an endgame-phase *error* event to have occurred; a game can fail to
+ * convert an endgame advantage without ever recording a mistake/blunder-grade drop (e.g. a slow
+ * accumulation of small losses, or simply failing to find the win). This follows that rule
+ * directly: detection and grouping both key off the caller-supplied endgame-entry signals
+ * (`winPAtEndgameEntry`, `endgameEntryMaterialSignature`), not off `errors.events`. Cost (ADR-0007)
+ * is the win probability actually forfeited: `winPAtEndgameEntry - resultToWinP(result)`, clamped
+ * >= 0 — the same "forfeited advantage" shape as leak #5, anchored at endgame entry instead of the
+ * sustained-winning ply.
+ */
 function detectEndgameLeaks(games: GameLeakInput[]): LeakCandidate[] {
   const bySignature = new Map<MaterialSignature, Hit[]>()
   for (const game of games) {
     if (game.errors.result === 'win') continue
-    const endgameEvents = game.errors.events.filter((e) => e.phase === 'endgame' && e.materialSignature)
-    if (endgameEvents.length === 0) continue
 
     // "Entered with winP >= 60": the player's own winP right as the endgame phase began, before
     // any mistake ate into it (caller-supplied; see `winPAtEndgameEntry`'s doc comment). Games
     // without that signal are conservatively excluded rather than guessed at.
     if (game.winPAtEndgameEntry === undefined) continue
     if (game.winPAtEndgameEntry < ENDGAME_LEAK_WINP_THRESHOLD) continue
+    // No signature to group under (also caller-supplied) — conservatively excluded.
+    if (game.endgameEntryMaterialSignature === undefined) continue
 
-    for (const event of endgameEvents) {
-      const sig = event.materialSignature as MaterialSignature
-      const list = bySignature.get(sig) ?? []
-      list.push({ game, event })
-      bySignature.set(sig, list)
-    }
+    const forfeited = Math.max(0, game.winPAtEndgameEntry - resultToWinP(game.errors.result))
+    // No single ply is "the" leak-#7 event (game-level rule); anchor evidence on the game's last
+    // event (or ply 0 if none) so the leak stays auditable via gameId, same pattern as leak #5.
+    const anchorPly =
+      game.errors.events.length > 0 ? Math.max(...game.errors.events.map((e) => e.ply)) : 0
+
+    const sig = game.endgameEntryMaterialSignature
+    const list = bySignature.get(sig) ?? []
+    list.push({ game, event: gameLevelEvent(game.gameId, anchorPly, forfeited, 'endgame') })
+    bySignature.set(sig, list)
   }
 
   const candidates: LeakCandidate[] = []

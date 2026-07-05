@@ -6,6 +6,7 @@ import {
   computeBaselineDropPerMove,
   detectLeaks,
   materialSwing,
+  resultToWinP,
   type GameLeakInput,
 } from './leaks'
 
@@ -458,6 +459,34 @@ describe('detectConversionFailure (leak #5)', () => {
     const leak5 = candidates.find((c) => c.leakType === 'conversion-failure')
     expect(leak5?.gamesAffected).toBe(0)
   })
+
+  it('scores pointsLost as winP forfeited (winPAtPeakSustained - resultToWinP(result)), ADR-0007', () => {
+    // Reached 90% win probability, then lost outright (winP of a loss = 0): forfeited 90 points.
+    const game = makeGame({
+      winPAtPeakSustained: 90,
+      errors: makeErrors({ reachedWinning: true, result: 'checkmated' }),
+    })
+    const candidates = detectLeaks([game])
+    const leak5 = candidates.find((c) => c.leakType === 'conversion-failure')
+    expect(leak5?.pointsLost).toBe(90)
+  })
+
+  it('scores a drawn conversion failure as forfeiting winP down to 50 (draw), not 0', () => {
+    const game = makeGame({
+      winPAtPeakSustained: 90,
+      errors: makeErrors({ reachedWinning: true, result: 'agreed' }),
+    })
+    const candidates = detectLeaks([game])
+    const leak5 = candidates.find((c) => c.leakType === 'conversion-failure')
+    expect(leak5?.pointsLost).toBe(40)
+  })
+
+  it('scores 0 (not negative/undefined) when winPAtPeakSustained is missing (conservative)', () => {
+    const game = makeGame({ errors: makeErrors({ reachedWinning: true, result: 'checkmated' }) })
+    const candidates = detectLeaks([game])
+    const leak5 = candidates.find((c) => c.leakType === 'conversion-failure')
+    expect(leak5?.pointsLost).toBe(0)
+  })
 })
 
 describe('detectOpeningLeaks (leak #6)', () => {
@@ -499,12 +528,28 @@ describe('detectOpeningLeaks (leak #6)', () => {
     const leak6 = candidates.find((c) => c.leakType === 'opening-leak:C50')
     expect(leak6).toBeUndefined()
   })
+
+  it('scores pointsLost per game as max(0, 50 - winPAtPly20), ADR-0007', () => {
+    const games = ecoGames(5, { winPAtPly20: 30 })
+    const candidates = detectLeaks(games)
+    const leak6 = candidates.find((c) => c.leakType === 'opening-leak:C50')
+    // Each of the 5 games forfeits 50 - 30 = 20 points -> 100 total.
+    expect(leak6?.pointsLost).toBe(100)
+  })
+
+  it('scores 0 per game for a family triggered only by the score clause with a fine winP-at-20', () => {
+    const games = ecoGames(5, { winPAtPly20: 70, result: 'checkmated' })
+    const candidates = detectLeaks(games)
+    const leak6 = candidates.find((c) => c.leakType === 'opening-leak:C50')
+    expect(leak6?.pointsLost).toBe(0)
+  })
 })
 
 describe('detectEndgameLeaks (leak #7)', () => {
   it('flags an endgame entered winning but not won, grouped by material signature', () => {
     const game = makeGame({
       winPAtEndgameEntry: 70,
+      endgameEntryMaterialSignature: 'R-ending',
       errors: makeErrors({
         result: 'checkmated',
         events: [makeEvent({ phase: 'endgame', materialSignature: 'R-ending' })],
@@ -518,6 +563,7 @@ describe('detectEndgameLeaks (leak #7)', () => {
   it('does not flag when the game was won', () => {
     const game = makeGame({
       winPAtEndgameEntry: 70,
+      endgameEntryMaterialSignature: 'R-ending',
       errors: makeErrors({
         result: 'win',
         events: [makeEvent({ phase: 'endgame', materialSignature: 'R-ending' })],
@@ -530,6 +576,20 @@ describe('detectEndgameLeaks (leak #7)', () => {
 
   it('does not flag without a winPAtEndgameEntry signal (conservative exclusion)', () => {
     const game = makeGame({
+      endgameEntryMaterialSignature: 'R-ending',
+      errors: makeErrors({
+        result: 'checkmated',
+        events: [makeEvent({ phase: 'endgame', materialSignature: 'R-ending' })],
+      }),
+    })
+    const candidates = detectLeaks([game])
+    const leak7 = candidates.find((c) => c.leakType === 'endgame-leak:R-ending')
+    expect(leak7).toBeUndefined()
+  })
+
+  it('does not flag without an endgameEntryMaterialSignature signal (conservative exclusion)', () => {
+    const game = makeGame({
+      winPAtEndgameEntry: 70,
       errors: makeErrors({
         result: 'checkmated',
         events: [makeEvent({ phase: 'endgame', materialSignature: 'R-ending' })],
@@ -543,6 +603,7 @@ describe('detectEndgameLeaks (leak #7)', () => {
   it('does not flag an endgame entered losing', () => {
     const game = makeGame({
       winPAtEndgameEntry: 30,
+      endgameEntryMaterialSignature: 'R-ending',
       errors: makeErrors({
         result: 'checkmated',
         events: [makeEvent({ phase: 'endgame', materialSignature: 'R-ending' })],
@@ -551,6 +612,33 @@ describe('detectEndgameLeaks (leak #7)', () => {
     const candidates = detectLeaks([game])
     const leak7 = candidates.find((c) => c.leakType === 'endgame-leak:R-ending')
     expect(leak7).toBeUndefined()
+  })
+
+  it('flags an endgame conversion failure with no endgame-phase error event (game-level rule, no event required)', () => {
+    // No mistake/blunder ever recorded in the endgame — the player just failed to find the win.
+    const game = makeGame({
+      winPAtEndgameEntry: 70,
+      endgameEntryMaterialSignature: 'Q-ending',
+      errors: makeErrors({ result: 'agreed', events: [] }),
+    })
+    const candidates = detectLeaks([game])
+    const leak7 = candidates.find((c) => c.leakType === 'endgame-leak:Q-ending')
+    expect(leak7?.gamesAffected).toBe(1)
+    expect(leak7?.pointsLost).toBe(20) // 70 - resultToWinP('agreed'=draw=50) = 20
+  })
+
+  it('scores pointsLost as winP forfeited (winPAtEndgameEntry - resultToWinP(result)), ADR-0007', () => {
+    const game = makeGame({
+      winPAtEndgameEntry: 80,
+      endgameEntryMaterialSignature: 'R-ending',
+      errors: makeErrors({
+        result: 'checkmated',
+        events: [makeEvent({ phase: 'endgame', materialSignature: 'R-ending' })],
+      }),
+    })
+    const candidates = detectLeaks([game])
+    const leak7 = candidates.find((c) => c.leakType === 'endgame-leak:R-ending')
+    expect(leak7?.pointsLost).toBe(80)
   })
 })
 
@@ -617,6 +705,26 @@ describe('MIN_SAMPLE gates match the taxonomy table', () => {
   })
 })
 
+describe('resultToWinP (ADR-0007)', () => {
+  it('maps win to 100', () => {
+    expect(resultToWinP('win')).toBe(100)
+  })
+
+  it('maps draw enums to 50', () => {
+    expect(resultToWinP('stalemate')).toBe(50)
+    expect(resultToWinP('agreed')).toBe(50)
+    expect(resultToWinP('repetition')).toBe(50)
+    expect(resultToWinP('insufficient')).toBe(50)
+  })
+
+  it('maps loss enums to 0', () => {
+    expect(resultToWinP('checkmated')).toBe(0)
+    expect(resultToWinP('timeout')).toBe(0)
+    expect(resultToWinP('resigned')).toBe(0)
+    expect(resultToWinP('abandoned')).toBe(0)
+  })
+})
+
 describe('determinism', () => {
   it('produces identical output for identical input', () => {
     const games = [
@@ -625,6 +733,8 @@ describe('determinism', () => {
         eco: 'B01',
         winPAtPly20: 20,
         winPAtEndgameEntry: 70,
+        endgameEntryMaterialSignature: 'Q-ending',
+        winPAtPeakSustained: 90,
         errors: makeErrors({
           gameId: 'g1',
           reachedWinning: true,
