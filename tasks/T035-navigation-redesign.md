@@ -2,8 +2,8 @@
 id: T035
 title: Navigation redesign — sidebar, no Start tab, profile switcher
 phase: 7
-status: todo
-owner: ""
+status: in-progress
+owner: "implementer/sonnet/2026-07-06"
 depends_on: []
 ---
 
