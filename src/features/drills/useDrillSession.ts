@@ -103,6 +103,17 @@ export function useDrillSession(
       return
     }
     let disposed = false
+    // Re-firing this effect (e.g. the caller passing a new `now`) must flip
+    // `loading` back to `true` synchronously. Callers/tests use
+    // `waitFor(() => !state.loading)` as the signal that the *current*
+    // deps' load has finished; if `loading` stayed `false` from a prior run
+    // while this run's async work (generateDrillsForUser/getDrillCards) is
+    // still in flight, that `waitFor` resolves immediately against stale
+    // state, and if this run's own `setState` then loses a race with a
+    // subsequent rerender's cleanup (`disposed` flips before the awaits
+    // settle), the stale state is never corrected — surfacing as a queue
+    // that looks non-empty long after every card retired.
+    setState((prev) => (prev.loading ? prev : { ...prev, loading: true }))
 
     async function load() {
       // A user who goes straight to /drills without ever visiting /report

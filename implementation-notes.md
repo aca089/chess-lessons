@@ -328,3 +328,50 @@ caused it.
   T031's SM-2 wiring), keep passing the same captured `now` into any DB write that stamps a
   `dueAt`/time-based field the queue itself filters by in the same render pass, or the same class
   of "written a tick late" bug will reappear.
+
+### 2026-07-06 · orchestrator-directed hygiene fix (outside task-file protocol) · useDrillSession stale-`loading` race, not IndexedDB cross-contamination
+
+`src/features/drills/useDrillSession.test.ts`'s "a card solved clean repeatedly progresses through
+SM-2 intervals and eventually retires out of the queue" test (landed with T031) passed 100% solo
+(`npx vitest run src/features/drills/useDrillSession.test.ts`) but failed deterministically — not
+flaky, reproduced every time — inside the full suite (`npm run test:run` / `npm run check`). The
+initial hypothesis (shared IndexedDB state leaking between this file and
+`src/features/drills/index.test.tsx`, since both import `fake-indexeddb/auto` and touch
+`src/lib/db`) turned out to be **wrong**: `useDrillSession.test.ts` already creates its own
+uniquely-named `ChessLeakDatabase` per test (`t031-${Math.random()}`) via `createDatabase()`, fully
+isolated from `index.test.tsx`'s shared `db` singleton — confirmed by instrumenting the failing run
+and observing the isolated db held exactly the one expected card throughout.
+
+The real bug was a stale-`loading` race inside `src/features/drills/useDrillSession.ts` itself,
+merely *exposed* more reliably by full-suite CPU contention (same family as the T014/T018 entries
+above, but this time root-caused instead of just flagged): the hook's load effect re-fires whenever
+`now`/`db`/`username`/`cap` change (the test's loop calls `rerender({ now })` after each solve), but
+never reset `state.loading` back to `true` at the start of a re-fire — only the initial mount and
+the `!username` branch touched `loading`. So `waitFor(() => state.loading === false)` after a
+`rerender` was frequently a no-op (already `false` from the *previous* load), letting the test's
+assertions run against stale state while the new effect's async work
+(`generateDrillsForUser`/`getDrillCards`/`getDailyQueue`) was still in flight. Under the tighter
+timing of a solo run that in-flight work usually finished before the next assertion; under
+full-suite scheduling pressure it sometimes didn't, and if a later `rerender` disposed that
+still-pending effect before its `setState` landed (the `if (disposed) return` guards are correct in
+isolation, but there's no later completed load to supersede a dropped one), the stale
+`totalInSession` (from before the card retired) was never corrected — surfacing as
+`result.current.empty` staying `false` forever even after the only card retired and its `dueAt`
+was far in the past. Confirmed by instrumenting the effect directly: observed a run where
+`disposed` had already flipped `true` by the time the final `await getDrillCards` resolved, so that
+run's `setState` (which would have written `totalInSession: 0`) never fired.
+
+**Fix:** `useDrillSession`'s load effect now synchronously sets `state.loading = true` (via a
+same-tick `setState` guarded to skip if already `true`, avoiding a redundant re-render) whenever its
+deps change and it starts a new load, before doing any async work. This makes
+`waitFor(() => !state.loading)` a reliable signal that the *current* deps' load has actually
+finished, closing the window where stale state could be asserted on or clobbered. No IndexedDB
+name/cleanup changes were needed — the isolation was already correct. Verified with `npm run check`
+green twice in a row after the fix (477/477 tests, 45/45 files). This was an orchestrator-directed
+fix outside the normal task-file protocol (no `T0xx`), committed as `fix: ...` per AGENTS.md's
+docs-only-fix carve-out extended pragmatically to this Definition-of-Done-blocking hygiene issue.
+
+**Follow-up:** none expected — the fix is a small, local correctness fix in a hook, not a workaround.
+If a future task adds more effect re-fires to hooks with a `loading` flag exposed to tests via
+`waitFor`, make sure `loading` flips back to `true` synchronously on every re-fire, not just on
+mount, or this exact class of stale-state assertion race will reappear.
