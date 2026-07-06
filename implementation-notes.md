@@ -375,3 +375,24 @@ docs-only-fix carve-out extended pragmatically to this Definition-of-Done-blocki
 If a future task adds more effect re-fires to hooks with a `loading` flag exposed to tests via
 `waitFor`, make sure `loading` flips back to `true` synchronously on every re-fire, not just on
 mount, or this exact class of stale-state assertion race will reappear.
+
+### 2026-07-06 · T036 · implementer/sonnet
+
+- **Expected:** the task's `## Files` list is `index.html`, `package.json`, `src/app/**` (brand
+  strings only), `README.md` — implying the app-shell brand strings (sidebar/top bar, `Screen`'s
+  document title) fully cover "everywhere user-visible" per the AC.
+- **Found:** `src/features/onboard/index.tsx` also renders a hardcoded `Chess Leak Finder` h1 on
+  the onboarding screen (outside `src/app/**`), and `package-lock.json`'s two `name` fields mirror
+  `package.json`'s `name` (outside the `## Files` list entirely). Leaving either would fail this
+  task's own AC (`git grep -i "leak finder"` must return nothing outside historical docs) and would
+  leave `npm ci`/`npm install` rewriting `package-lock.json`'s name field back out of sync with
+  `package.json` on the next install.
+- **Did:** edited both, conservatively and narrowly: (1) `onboard/index.tsx`'s h1 string only (one
+  line, no structural change, same pattern as every other brand-string swap in this task); (2)
+  `package-lock.json`'s two `"name"` fields to match the new `package.json` name — a lockfile is
+  derived/mechanical, not a design surface, so keeping it consistent with `package.json` is the
+  conservative choice (closest to documented behavior: `npm install` would produce the same edit
+  itself). Neither touches an ADR or a taxonomy threshold.
+- **Follow-up:** none expected — these are exactly the kind of trailing brand-string instances the
+  AC's `git grep` check is designed to catch; if a future rename task hits the same pattern (a
+  screen-level h1 outside `src/app/**`, or the lockfile), the same narrow-edit approach applies.
