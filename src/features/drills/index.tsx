@@ -1,14 +1,279 @@
-// Drill screen with interactive board.
-// Populated by T016 (drill screen with interactive board).
+// Drill screen (T016): the daily training experience. Card flow per this
+// task's AC — board + side-to-move + provenance line + prompt + progress —
+// with drag/tap move input, hint, "show solution", and an end-of-queue
+// summary. Provenance line is a product principle (docs/PRODUCT.md: "Never
+// drop the provenance line") so it's rendered on every card, unconditionally.
+import { useCallback, useMemo, useState } from 'react'
 import { Screen } from '../../app/Screen'
+import { useAppStore } from '../../app/store'
+import { db } from '../../lib/db'
+import { InteractiveBoard } from './InteractiveBoard'
+import {
+  attemptMove,
+  gradeSession,
+  hintSquare as computeHintSquare,
+  isOriginalMistake,
+  markHintUsed,
+  remainingLinePositions,
+  showSolution,
+  type DrillGrade,
+} from './session'
+import { useDrillSession } from './useDrillSession'
 
-export default function DrillsScreen() {
+function formatDate(endTimeSecs: number): string {
+  return new Date(endTimeSecs * 1000).toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  })
+}
+
+const GRADE_LABEL: Record<DrillGrade, string> = {
+  failed: 'Needed the solution',
+  'with-hints': 'Solved with a hint',
+  clean: 'Solved cleanly',
+}
+
+const GRADE_BADGE_CLASS: Record<DrillGrade, string> = {
+  failed: 'bg-rose-500/20 text-rose-300',
+  'with-hints': 'bg-amber-500/20 text-amber-300',
+  clean: 'bg-emerald-500/20 text-emerald-300',
+}
+
+type FeedbackKind = 'wrong' | 'own-mistake' | undefined
+
+function EmptyState() {
   return (
-    <Screen title="Drills">
+    <>
       <h1 className="text-xl font-semibold">Drills</h1>
       <p className="mt-2 text-slate-400">
-        Your drills will appear here. (Placeholder — T016)
+        No drills are due right now. Keep playing and analyzing — new cards come from your own mistakes.
       </p>
+    </>
+  )
+}
+
+function SessionSummary({ results }: { results: { cardId: string; grade: DrillGrade }[] }) {
+  const counts = { failed: 0, 'with-hints': 0, clean: 0 } as Record<DrillGrade, number>
+  for (const r of results) counts[r.grade]++
+
+  return (
+    <>
+      <h1 className="text-xl font-semibold">Session complete</h1>
+      <p className="mt-2 text-slate-400">
+        You solved {results.length} card{results.length === 1 ? '' : 's'} today.
+      </p>
+      <ul className="mt-4 space-y-2">
+        {(['clean', 'with-hints', 'failed'] as DrillGrade[]).map((grade) => (
+          <li key={grade} className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-800/50 px-4 py-2">
+            <span className="text-sm text-slate-200">{GRADE_LABEL[grade]}</span>
+            <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ${GRADE_BADGE_CLASS[grade]}`}>
+              {counts[grade]}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}
+
+export default function DrillsScreen() {
+  const username = useAppStore((s) => s.username)
+  const { state, setCurrent, finishCurrentCard, empty, sessionComplete } = useDrillSession(db, username)
+  const [feedback, setFeedback] = useState<FeedbackKind>(undefined)
+  const [wrongSquare, setWrongSquare] = useState<string | undefined>(undefined)
+  /** FEN being shown mid-animation for "show solution"; overrides `current.fen` while stepping through the line. */
+  const [animatingFen, setAnimatingFen] = useState<string | undefined>(undefined)
+
+  const current = state.current
+  const orientation = current ? (current.card.sideToMove === 'w' ? 'white' : 'black') : 'white'
+  const hint = current ? computeHintSquare(current) : undefined
+  const boardFen = animatingFen ?? current?.fen
+
+  const handleUserMove = useCallback(
+    (from: string, to: string, promotion?: string) => {
+      if (!current) return false
+      const attempt = { from, to, ...(promotion ? { promotion } : {}) }
+
+      // Check "that's what you played" up front — attemptMove validates
+      // legality against the expected line's position, so an
+      // illegal-for-this-position move is rejected below regardless.
+      if (isOriginalMistake(current, attempt)) {
+        setFeedback('own-mistake')
+        setWrongSquare(to)
+        setTimeout(() => {
+          setFeedback(undefined)
+          setWrongSquare(undefined)
+        }, 1200)
+        return false
+      }
+
+      const { state: nextCardState, outcome } = attemptMove(current, attempt)
+
+      if (outcome.kind === 'illegal') {
+        return false
+      }
+
+      if (outcome.kind === 'wrong-move') {
+        setFeedback('wrong')
+        setWrongSquare(to)
+        setTimeout(() => {
+          setFeedback(undefined)
+          setWrongSquare(undefined)
+        }, 600)
+        return false
+      }
+
+      setFeedback(undefined)
+      setWrongSquare(undefined)
+      setCurrent(() => nextCardState)
+      if (outcome.done) {
+        void finishCurrentCard()
+      }
+      return true
+    },
+    [current, setCurrent, finishCurrentCard],
+  )
+
+  const handleHint = useCallback(() => {
+    setCurrent((s) => markHintUsed(s))
+  }, [setCurrent])
+
+  const ANIMATION_STEP_MS = 500
+
+  const handleShowSolution = useCallback(() => {
+    if (!current) return
+    const positions = remainingLinePositions(current)
+
+    // Step through each remaining ply's position before landing on the
+    // final state — this task's AC calls for "show solution (animate the
+    // line)" rather than jumping straight to the end.
+    positions.forEach((fen, i) => {
+      setTimeout(() => setAnimatingFen(fen), (i + 1) * ANIMATION_STEP_MS)
+    })
+
+    setTimeout(
+      () => {
+        setAnimatingFen(undefined)
+        setCurrent((s) => showSolution(s))
+        void finishCurrentCard()
+      },
+      (positions.length + 1) * ANIMATION_STEP_MS,
+    )
+  }, [current, setCurrent, finishCurrentCard])
+
+  const progressLabel = useMemo(() => {
+    if (!current || state.totalInSession === 0) return undefined
+    const doneCount = state.totalInSession - state.queue.length + 1
+    return `${doneCount} of ${state.totalInSession}`
+  }, [current, state.totalInSession, state.queue.length])
+
+  if (state.loading) {
+    return (
+      <Screen title="Drills">
+        <p className="mt-6 text-slate-400">Loading…</p>
+      </Screen>
+    )
+  }
+
+  if (!username) {
+    return (
+      <Screen title="Drills">
+        <h1 className="text-xl font-semibold">Drills</h1>
+        <p className="mt-2 text-slate-400">
+          No active profile yet. Head to Start and enter a Chess.com username to begin.
+        </p>
+      </Screen>
+    )
+  }
+
+  if (empty) {
+    return (
+      <Screen title="Drills">
+        <EmptyState />
+      </Screen>
+    )
+  }
+
+  if (sessionComplete) {
+    return (
+      <Screen title="Drills">
+        <SessionSummary results={state.results} />
+      </Screen>
+    )
+  }
+
+  if (!current) {
+    return (
+      <Screen title="Drills">
+        <p className="mt-6 text-slate-400">Loading…</p>
+      </Screen>
+    )
+  }
+
+  const grade = gradeSession(current)
+
+  return (
+    <Screen title="Drills">
+      <div className="flex items-center justify-between">
+        <h1 className="text-xl font-semibold">Drills</h1>
+        {progressLabel && <span className="text-sm text-slate-400">{progressLabel}</span>}
+      </div>
+
+      <p className="mt-2 text-sm text-slate-300">
+        {current.card.sideToMove === 'w' ? 'White' : 'Black'} to move — find the better move.
+      </p>
+
+      <div className="mt-4">
+        <InteractiveBoard
+          fen={boardFen ?? current.fen}
+          orientation={orientation}
+          hintSquare={animatingFen ? undefined : hint}
+          shakeSquare={wrongSquare}
+          onUserMove={animatingFen ? () => false : handleUserMove}
+        />
+      </div>
+
+      {feedback === 'wrong' && (
+        <p className="mt-3 text-center text-sm font-medium text-rose-300" role="alert">
+          Not quite — try again.
+        </p>
+      )}
+      {feedback === 'own-mistake' && (
+        <p className="mt-3 text-center text-sm font-medium text-amber-300" role="alert">
+          That's what you played in the game — and it lost. Try something else.
+        </p>
+      )}
+
+      <p className="mt-3 text-xs text-slate-500">
+        vs {state.provenance?.opponent ?? '…'} · {state.provenance ? formatDate(state.provenance.playedAt) : ''} — you played{' '}
+        <span className="font-semibold text-rose-300">{current.card.userMove}</span> here and lost ground.
+      </p>
+
+      <div className="mt-4 flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={handleHint}
+          disabled={!!animatingFen}
+          className="rounded-lg border border-slate-700 px-3 py-2 text-sm font-medium text-slate-200 hover:border-amber-500/50 disabled:opacity-50"
+        >
+          Hint
+        </button>
+        <button
+          type="button"
+          onClick={handleShowSolution}
+          disabled={!!animatingFen}
+          className="rounded-lg border border-slate-700 px-3 py-2 text-sm font-medium text-slate-200 hover:border-rose-500/50 disabled:opacity-50"
+        >
+          Show solution
+        </button>
+      </div>
+
+      {current.usedHelp && (
+        <p className="mt-3 text-xs text-slate-500" data-testid="grade-preview">
+          This card will be graded as "{GRADE_LABEL[grade]}".
+        </p>
+      )}
     </Screen>
   )
 }

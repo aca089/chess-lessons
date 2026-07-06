@@ -99,6 +99,38 @@ Everything smaller: log it here and continue.
   `'winp-gap-too-small'` and the `MIN_WINP_GAP` constant are already named generically enough to
   not need renaming when that lands.
 
+### 2026-07-06 · T016 · implementer/sonnet
+
+- **Expected:** the shared `Board` (T014, `src/features/shared/Board.tsx`) would be reused
+  directly "with move input enabled" per this task's Context; T017's SRS scheduler wasn't merged
+  yet, and its own Context said to fall back to dueAt ordering directly.
+- **Found:** (1) `Board.tsx`'s own doc comment states it is presentation-only by design
+  ("no onPieceDrop/state here … T016 reuses this for interactive play by layering its own drag
+  handlers on top via props, without this module needing to change") and exposes no drag/tap props
+  at all — editing it was out of this task's `## Files` scope (`src/features/drills/**` only,
+  `Board.tsx` belongs to T014). (2) While stabilizing screen tests, found a real bug (not just test
+  flakiness): `useDrillSession`'s default `now = options.now ?? Date.now()` recomputed a fresh
+  `Date.now()` on every render when the caller (the screen) didn't pass one, feeding a new value
+  into the load-effect's dependency array on every re-render — this silently re-queried
+  `getDrillCards` and re-filtered by `dueAt` after every state change, including immediately after
+  `finishCurrentCard` pushed a card's `dueAt` into the future, which would flip the whole queue back
+  to "no drills due" right after finishing a card instead of advancing to the next one. This was
+  reproducible in the real app's render loop, not a test-only artifact.
+- **Did:** (1) built a separate `InteractiveBoard` (`src/features/drills/InteractiveBoard.tsx`)
+  that wraps `react-chessboard` directly with drag/tap handlers, mirroring `Board.tsx`'s styling —
+  the conservative reading of "reuse Board … by layering drag handlers on top via props" when
+  Board itself declines any prop surface for that. (2) fixed the `now` bug by capturing it once via
+  `useState(() => Date.now())` (`fallbackNow`) instead of recomputing it every render, so the
+  queue only reloads when `db`/`username`/`cap` actually change, not on every re-render.  Also
+  moved `finishCurrentCard`'s DB write (`putDrillCard`) out of the `setState` updater (updaters must
+  be pure/side-effect-free; a write inside one is a latent double-invoke risk) into the async
+  callback body, awaited before the state transition. Neither changes a taxonomy threshold or
+  contradicts an ADR — both are conservative, smaller-scope fixes within this task's own files.
+- **Follow-up:** none for (1) — matches the seam Board.tsx already documented for this task. For
+  (2), when T017 merges its real SRS scheduler and queue math, it should keep `now` stable across
+  a session the same way (capture once, don't recompute per render) or the same class of bug will
+  reappear in whatever hook wires the scheduler in.
+
 ## Gotchas and environment notes
 
 Non-deviation observations worth sharing across agents and vendors — flaky tooling, API quirks not yet in the reference docs, Windows-specific issues. Same append-only rule.
