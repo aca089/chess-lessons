@@ -94,7 +94,7 @@ export default function OnboardScreen() {
 
   return (
     <Screen title="Welcome">
-      <h1 className="text-xl font-semibold">Chess Leak Finder</h1>
+      <h1 className="text-xl font-semibold">Chess X-Ray</h1>
       <p className="mt-2 text-slate-400">
         Enter your Chess.com username. We&rsquo;ll fetch your Rapid games and diagnose what&rsquo;s
         costing you rating — no signup required.

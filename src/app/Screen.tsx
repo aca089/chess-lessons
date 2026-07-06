@@ -13,7 +13,7 @@ interface ScreenProps {
  */
 export function Screen({ title, children }: ScreenProps) {
   useEffect(() => {
-    document.title = `${title} · Chess Leak Finder`
+    document.title = `${title} · Chess X-Ray`
   }, [title])
 
   return (

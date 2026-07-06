@@ -35,7 +35,7 @@ export function AppLayout() {
     <div className="flex min-h-screen flex-col bg-slate-900 text-slate-100 md:flex-row">
       {/* Desktop: persistent left sidebar. */}
       <aside className="hidden w-56 shrink-0 flex-col border-r border-slate-800 p-4 md:flex">
-        <span className="mb-6 text-lg font-semibold text-emerald-400">Chess Leak Finder</span>
+        <span className="mb-6 text-lg font-semibold text-emerald-400">Chess X-Ray</span>
         <nav className="flex flex-col gap-1" aria-label="Main">
           {NAV_ITEMS.map((item) => (
             <NavLink key={item.to} to={item.to} className={navLinkClassName}>
@@ -50,7 +50,7 @@ export function AppLayout() {
 
       {/* Mobile: slim top bar with app name + profile chip. */}
       <header className="flex items-center justify-between border-b border-slate-800 px-4 py-2 md:hidden">
-        <span className="text-lg font-semibold text-emerald-400">Chess Leak Finder</span>
+        <span className="text-lg font-semibold text-emerald-400">Chess X-Ray</span>
         {username && <ProfileMenu username={username} rating={rating} variant="chip" />}
       </header>
 

@@ -1,4 +1,4 @@
-# Chess Leak Finder
+# Chess X-Ray
 
 A mobile-responsive web app that answers one question for a Chess.com Rapid player:
 
