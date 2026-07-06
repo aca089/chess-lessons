@@ -8,13 +8,20 @@ import type { GameRecord } from '../../lib/db/types'
 import { useAppStore } from '../../app/store'
 import type { RankedLeaks } from '../../lib/diagnosis/rank'
 
-const { computeLeaksForUserMock } = vi.hoisted(() => ({
+const { computeLeaksForUserMock, buildGameLeakInputsForUserMock } = vi.hoisted(() => ({
   computeLeaksForUserMock: vi.fn<(...args: unknown[]) => Promise<RankedLeaks>>(),
+  buildGameLeakInputsForUserMock: vi.fn<(...args: unknown[]) => Promise<unknown[]>>(),
 }))
 
 vi.mock('../../lib/diagnosis/wire', () => ({
   computeLeaksForUser: computeLeaksForUserMock,
+  buildGameLeakInputsForUser: buildGameLeakInputsForUserMock,
 }))
+
+// T018's SyncStatusBar syncs on mount (fetches from Chess.com via src/lib/sync.ts) —
+// stub fetch so ReportScreen's tests (which don't exercise sync itself) never hit
+// the network; a rejected fetch just surfaces as the sync-status error state.
+vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network disabled in this test file')))
 
 const USERNAME = 'alice'
 
@@ -76,6 +83,8 @@ beforeEach(async () => {
   await db.open()
   useAppStore.setState({ username: USERNAME })
   computeLeaksForUserMock.mockReset()
+  buildGameLeakInputsForUserMock.mockReset()
+  buildGameLeakInputsForUserMock.mockResolvedValue([])
 })
 
 afterEach(() => {
