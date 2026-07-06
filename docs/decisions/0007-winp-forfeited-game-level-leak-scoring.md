@@ -1,6 +1,6 @@
 # ADR-0007: Win-probability-forfeited scoring for game-level leaks (#5, #6, #7)
 
-- Status: proposed
+- Status: accepted (2026-07-06, product owner)
 - Date: 2026-07-05
 - Author: Atul (product owner, relayed via the orchestrating session) + implementer/sonnet (T025)
 - Revised: 2026-07-05 by implementer/sonnet (T028) — corrected the leak #2 timeout paragraph below,
