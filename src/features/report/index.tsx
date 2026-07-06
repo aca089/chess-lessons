@@ -5,7 +5,8 @@
 // header states the data basis (games/date range/rating) and each card shows
 // its own evidence line. Below-min-sample leaks collapse into a "collecting
 // evidence" section per the taxonomy spec. Evidence position rendering is
-// T014's scope (tap-through only stubs the route here); trends are T020's.
+// T014's scope (tap-through only stubs the route here). Trends over time
+// (T020) render below the ranked cards via `TrendsSection`.
 import { Link } from 'react-router-dom'
 import { Screen } from '../../app/Screen'
 import { useAppStore } from '../../app/store'
@@ -14,6 +15,8 @@ import type { Leak } from '../../lib/diagnosis/rank'
 import { copyForLeakType } from './copy'
 import { dateRangeLabel, evidenceLine } from './evidenceLine'
 import { SyncStatusBar } from './SyncStatus'
+import { TrendsSection } from './trends/TrendsSection'
+import { useLeakTrends } from './trends/useLeakTrends'
 import { REPORT_MIN_ANALYZED_GAMES, useReport } from './useReport'
 import { useSyncStatus } from './useSyncStatus'
 
@@ -143,6 +146,8 @@ export default function ReportScreen() {
   const username = useAppStore((s) => s.username)
   const { loading, hasEnoughData, analysisInProgress, leaks, basis } = useReport(db, username)
   const syncStatus = useSyncStatus(db, username)
+  const top3LeakTypes = (leaks?.ranked ?? []).slice(0, 3).map((l) => l.leakType)
+  const { trends } = useLeakTrends(db, username, top3LeakTypes)
 
   if (loading) {
     return (
@@ -212,6 +217,8 @@ export default function ReportScreen() {
       )}
 
       <CollectingEvidenceSection leaks={collecting} />
+
+      <TrendsSection trends={trends} />
     </Screen>
   )
 }
