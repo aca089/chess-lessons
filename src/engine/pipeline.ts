@@ -7,6 +7,7 @@
 // speaks UCI; this module only talks to the Engine's promise API (index.ts) and
 // the db accessors in src/lib/db.
 
+import { Chess } from 'chess.js'
 import type { Engine, EvaluationResult } from './index'
 import { DEEP_MOVETIME_MS, SHALLOW_MOVETIME_MS } from './config'
 import { winPDrop, SWING_FLAG_THRESHOLD, type PositionEval } from '../lib/diagnosis/winprob'
@@ -70,6 +71,56 @@ function toPositionEval(evaluation: Pick<EvaluationResult, 'cp' | 'mate'>): Posi
 }
 
 /**
+ * Evaluate a position, short-circuiting the engine call entirely when the position has no legal
+ * moves (checkmate or stalemate).
+ *
+ * Every game's shallow pass evaluates one extra position *after* the final played move (see
+ * runShallowPass's doc comment) so the last move can be graded. For a game that ends in checkmate
+ * — extremely common in real games, since "won by checkmate" is one of chess.com's most frequent
+ * terminations — that final position is a checkmated king with zero legal moves. Asking Stockfish
+ * to search it produces `bestmove (none)`, which stockfishWorker.ts's completeCurrentSearch()
+ * (correctly, for an actual mid-game stall) treats as an EngineCrashError: "Engine returned no
+ * usable search result". That surfaced as a visible, misleading "the chess engine crashed" error
+ * for every checkmated game, immediately and identically on retry (analysisState never advances
+ * past the game whose terminal ply triggers this). A stalemated position (also zero legal moves,
+ * but not currently produced by any fixture/pipeline path here) would hit the identical failure
+ * mode, so both are handled the same way defensively.
+ *
+ * Fix: detect a terminal (no-legal-move) position via chess.js *before* calling the engine, and
+ * substitute a fixed, well-defined evaluation instead of ever asking Stockfish to search it —
+ * checkmate saturates to a mate score for the side being mated (winPFromEval treats mate<=0 as a
+ * 0% win probability for the side to move, matching "this player is mated"); stalemate is a dead
+ * draw (cp 0). No bestLine exists for a position with no moves, so it is empty; depth is 0 since no
+ * search occurred.
+ *
+ * FEN parsing is deliberately best-effort: an unparseable FEN (e.g. a non-chess placeholder string
+ * in a unit test's fixture data) is treated as "not a terminal position" and falls through to the
+ * engine unchanged, rather than throwing — this helper must never be the thing that turns a
+ * malformed-but-otherwise-harmless input into a new failure mode.
+ */
+function evaluateTerminalOrSearch(
+  engine: Engine,
+  fen: string,
+  movetimeMs: number,
+): Promise<EvaluationResult> {
+  let chess: Chess
+  try {
+    chess = new Chess(fen)
+  } catch {
+    return engine.evaluate(fen, { movetimeMs })
+  }
+  if (chess.isCheckmate()) {
+    // Side to move in `fen` has been checkmated: 0% win probability for them, no search needed.
+    return Promise.resolve({ mate: 0, bestLine: [], depth: 0 })
+  }
+  if (chess.isStalemate() || chess.isInsufficientMaterial()) {
+    // No legal moves (stalemate) or no legal mate possible (insufficient material): dead draw.
+    return Promise.resolve({ cp: 0, bestLine: [], depth: 0 })
+  }
+  return engine.evaluate(fen, { movetimeMs })
+}
+
+/**
  * Runs the shallow sweep for one game: evaluate the position before every
  * ply, plus one extra position after the final move (stored at ply
  * `game.moves.length + 1`), persisted as 'shallow' evals. That extra eval is
@@ -99,7 +150,7 @@ async function runShallowPass(
     if (alreadyEvaluated.has(ply)) continue
 
     const fen = fenBeforePly(game, i)
-    const result = await engine.evaluate(fen, { movetimeMs: SHALLOW_MOVETIME_MS })
+    const result = await evaluateTerminalOrSearch(engine, fen, SHALLOW_MOVETIME_MS)
     const evalRow: MoveEval = {
       gameId: game.id,
       ply,
@@ -165,7 +216,7 @@ async function runDeepPass(
     if (ply < 1 || ply > game.moves.length) continue
 
     const fen = fenBeforePly(game, ply - 1)
-    const result = await engine.evaluate(fen, { movetimeMs: DEEP_MOVETIME_MS })
+    const result = await evaluateTerminalOrSearch(engine, fen, DEEP_MOVETIME_MS)
     const evalRow: MoveEval = {
       gameId: game.id,
       ply,

@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto'
+import { Chess } from 'chess.js'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createDatabase, type ChessLeakDatabase } from '../lib/db/schema'
 import {
@@ -136,6 +137,47 @@ describe('AnalysisPipeline', () => {
     const deepRows = evalRows.filter((e) => e.pass === 'deep')
     // ply 2 flagged (drop between ply2's before/after) + predecessor ply 1
     expect(deepRows.map((e) => e.ply).sort((a, b) => a - b)).toEqual([1, 2])
+  })
+
+  it('a game ending in checkmate completes without ever asking the engine to search the terminal (mated) position', async () => {
+    // Regression test (orchestrator-directed fix, post-T034): the shallow pass evaluates one
+    // extra position *after* the final move so the last move can be graded. When the game ends
+    // in checkmate (extremely common in real chess.com games), that final position has zero
+    // legal moves; Stockfish would reply `bestmove (none)`, which stockfishWorker.ts's
+    // completeCurrentSearch() treats as an EngineCrashError -- surfacing as "the chess engine
+    // crashed" for every checkmated game and identically on retry. Uses real, legal FENs (via
+    // chess.js) rather than placeholder strings so the terminal-position detection actually
+    // engages.
+    const chess = new Chess()
+    const sanMoves = ['e4', 'e5', 'Bc4', 'Nc6', 'Qh5', 'Nf6', 'Qxf7#']
+    const moves = sanMoves.map((san) => {
+      const result = chess.move(san)
+      return { san: result.san, fenAfter: chess.fen() }
+    })
+    expect(chess.isCheckmate()).toBe(true)
+
+    const game = makeGame('mate-game', moves.length, { moves })
+    await upsertGames(db, [game])
+
+    const engine = new FakeEngine((fen) => {
+      // If the pipeline ever asks the engine to search the checkmated position itself, that is
+      // exactly the bug: fail the test loudly instead of returning a plausible-looking value.
+      if (fen === game.moves[game.moves.length - 1]?.fenAfter) {
+        throw new Error('engine should never be asked to search a checkmated position')
+      }
+      return { cp: 0, bestLine: [], depth: 8 }
+    })
+
+    const pipeline = new AnalysisPipeline(db, engine as unknown as Engine)
+    await pipeline.analyzeAll()
+
+    const state = await getAnalysisState(db, 'mate-game')
+    expect(state?.status).toBe('done')
+
+    const evalRows = await getMoveEvalsForGame(db, 'mate-game')
+    const terminalRow = evalRows.find((e) => e.ply === moves.length + 1)
+    expect(terminalRow?.mate).toBe(0)
+    expect(terminalRow?.cp).toBeUndefined()
   })
 
   it('processes games newest-first', async () => {

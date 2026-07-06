@@ -397,6 +397,64 @@ mount, or this exact class of stale-state assertion race will reappear.
   AC's `git grep` check is designed to catch; if a future rename task hits the same pattern (a
   screen-level h1 outside `src/app/**`, or the lockfile), the same narrow-edit approach applies.
 
+### 2026-07-06 · orchestrator-directed hygiene fix (outside task-file protocol) · pipeline crashed on every game ending in checkmate
+
+Immediately after T034 (analysis stall/crash-detection fix) merged, browser validation for T033
+found a new, reproducible regression: analysis would advance correctly ("1 of 100 games analyzed",
+a real ETA — confirming T034's stall fix works), then within the next poll transition to T034's new
+red "The chess engine crashed or failed to start" error state. Retry hit the identical crash
+immediately every time, on both a profile with pre-existing IndexedDB data and a fresh profile.
+
+Root cause: `src/engine/pipeline.ts`'s `runShallowPass` evaluates one extra position *after* the
+final played move (`game.moves.length + 1` slots total) so the last move of the game can be graded
+(a deliberate M1-era fix, see this file's own doc comment). For a game that ends in checkmate — one
+of the most common real terminations on chess.com, and the exact scenario in the loss-checkmate
+fixture (`src/test/fixtures/loss-checkmate.json`, final move `Qxe1#`) — that final position has zero
+legal moves. Asking Stockfish to search a position with no legal moves produces `bestmove (none)`,
+and `stockfishWorker.ts`'s `completeCurrentSearch()` (correctly, for a genuine stuck-search case)
+treats `bestMove === '(none)'` as `EngineCrashError('Engine returned no usable search result')`. So
+every checkmated game deterministically "crashed the engine" on its shallow pass, and because
+`analysisState` never advances past a game that fails partway through its pass, retry (which just
+re-invokes `analyzeAll()` and resumes from persisted state) re-ran the exact same doomed evaluation
+and hit the identical failure immediately — matching the reported "Retry does NOT recover" symptom
+exactly.
+
+This was invisible to every existing pipeline test for the same reason T034's own bug was: every
+fixture in `pipeline.test.ts` uses placeholder FEN strings (`fen-${id}-${i+1}`), never a real,
+legal chess position, so a checkmated terminal position was never modeled. It only surfaced via a
+real browser run against a real Stockfish worker seeded with real, legal move chains — reproduced
+locally with `playwright-core` against system Chrome (same scratch-dir approach T034 used), first by
+narrowing to a single Scholar's-mate-style game (`1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7#`), then
+confirmed again in a 15-game mixed batch (2 real checkmates among 15 randomly-played games) reaching
+5 completed games with no crash post-fix.
+
+**Fix:** added `evaluateTerminalOrSearch()` in `pipeline.ts`, called by both `runShallowPass` and
+`runDeepPass` in place of a direct `engine.evaluate()` call. It uses `chess.js` (already a project
+dependency) to detect a terminal, no-legal-move position *before* asking the engine to search it:
+checkmate substitutes a fixed `{ mate: 0, bestLine: [], depth: 0 }` (0% win probability for the
+mated side, matching `winPFromEval`'s existing mate-saturation convention); stalemate/insufficient
+material substitutes `{ cp: 0, bestLine: [], depth: 0 }` (dead draw) — both skip the engine call
+entirely rather than ever letting it see a position it cannot legally search. FEN parsing is
+best-effort: an unparseable FEN (e.g. a unit test's placeholder string) is treated as "not terminal"
+and falls through to the engine unchanged, so this fix doesn't break any test relying on non-real
+FEN fixtures. Added a regression test in `pipeline.test.ts` using real chess.js-produced FENs for
+the same Scholar's-mate line, asserting the engine is never asked to search the mated position and
+that the terminal ply's persisted eval is `{ mate: 0 }`.
+
+Verified: `npm run check` green (typecheck + lint + 51/51 test files / 501/501 tests, including the
+new regression test), `npm run build` green, and three independent real-browser confirmations
+(Playwright + system Chrome): (1) the original single-checkmate-game repro now completes 1-of-1 with
+no error; (2) the 15-game mixed batch (2 real checkmates) reaches 5 games analyzed with no crash;
+(3) a 12-game and a 100-game synthetic-but-non-checkmate batch (run earlier while narrowing the
+hypothesis) had already completed fully clean both before and after, confirming the fix is additive
+and doesn't change behavior for non-terminal positions.
+
+**Follow-up:** none expected — this is a targeted, conservative fix (short-circuit before the
+engine call, no protocol/threshold change) fully contained in `pipeline.ts`. If a future task adds
+more pipeline unit tests, prefer real chess.js-produced FENs over placeholder strings wherever a
+terminal (checkmate/stalemate) position could plausibly occur in the scenario under test — that is
+exactly the gap that hid both this bug and T034's original one.
+
 ### 2026-07-06 · T034 · implementer/sonnet
 
 - **Expected:** the task's `## Files` list names `src/features/analyze/**`, `src/engine/pipeline.ts`,
