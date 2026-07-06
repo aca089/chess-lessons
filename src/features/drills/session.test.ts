@@ -3,7 +3,6 @@ import type { DrillCard } from '../../lib/db/types'
 import {
   attemptMove,
   gradeSession,
-  getDailyQueue,
   hintSquare,
   isOriginalMistake,
   markHintUsed,
@@ -146,35 +145,5 @@ describe('markHintUsed / showSolution / gradeSession', () => {
     const state = showSolution(startCardSession(card))
     expect(state.cursor).toBe(2)
     expect(state.complete).toBe(true)
-  })
-})
-
-describe('getDailyQueue', () => {
-  function dueCard(id: string, dueAt: number, playedAt: number): DrillCard {
-    return makeCard({ id, playedAt, srs: { interval: 0, ease: 2.5, dueAt, reps: 0 } })
-  }
-
-  it('filters out cards not yet due', () => {
-    const now = 1_000_000
-    const cards = [dueCard('a', now - 1, 1), dueCard('b', now + 1, 2)]
-    expect(getDailyQueue(cards, now).map((c) => c.id)).toEqual(['a'])
-  })
-
-  it('orders newest-mistake-first', () => {
-    const now = 1_000_000
-    const cards = [dueCard('old', now, 100), dueCard('new', now, 500)]
-    expect(getDailyQueue(cards, now).map((c) => c.id)).toEqual(['new', 'old'])
-  })
-
-  it('caps the queue at the given size', () => {
-    const now = 1_000_000
-    const cards = Array.from({ length: 10 }, (_, i) => dueCard(`c${i}`, now, i))
-    expect(getDailyQueue(cards, now, { cap: 3 })).toHaveLength(3)
-  })
-
-  it('defaults to a cap of 6', () => {
-    const now = 1_000_000
-    const cards = Array.from({ length: 10 }, (_, i) => dueCard(`c${i}`, now, i))
-    expect(getDailyQueue(cards, now)).toHaveLength(6)
   })
 })

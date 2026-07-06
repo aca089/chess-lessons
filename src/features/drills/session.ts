@@ -1,40 +1,19 @@
 // Drill session state machine: replays a card's solution line move-by-move
-// against user input, grades the outcome, and sequences the queue.
-// UI-lifecycle logic (feeds React state in useDrillSession.ts) but written
-// with no React imports so it's unit-testable on its own — mirrors the
-// pattern of other features/*/use*.ts helpers (e.g. report/detail/evidence.ts).
+// against user input, and grades the outcome. UI-lifecycle logic (feeds
+// React state in useDrillSession.ts) but written with no React imports so
+// it's unit-testable on its own — mirrors the pattern of other
+// features/*/use*.ts helpers (e.g. report/detail/evidence.ts).
 //
 // Grading (per T017's Context, "quality grades = failed (0) / with-hints (1) /
-// clean (2)"): SRS math itself is T017's scope, out of this task — this module
-// only produces the grade + per-card outcome so a result hook (T017, once
-// merged) can turn it into an `srs` update. Until T017 merges, the task's own
-// Context says to use dueAt ordering directly, which is exactly what
-// `getDailyQueue` here does (no SM-2 interval math).
+// clean (2)"): the grade this module produces feeds `recordAttempt`
+// (src/lib/drills/srs.ts), the real SM-2 scheduler — wired by
+// useDrillSession.ts (T031). The daily queue itself is srs.ts's
+// `getDailyQueue` (dueAt filter + retired exclusion + newest-mistake-first +
+// cap); this module no longer has its own copy (T031, M2 review minor 3).
 import { Chess } from 'chess.js'
 import type { DrillCard } from '../../lib/db/types'
 
 export type DrillGrade = 'failed' | 'with-hints' | 'clean'
-
-export interface QueueOptions {
-  cap?: number
-}
-
-const DEFAULT_QUEUE_CAP = 6
-
-/**
- * Cards due at or before `now`, newest-mistake-first (per T017's Context —
- * "newest-mistake-first" reads as most-recently-played game first), capped.
- * This is the ordering rule from T017's task file applied directly to
- * `playedAt` since the scheduler itself hasn't merged yet (this task's own
- * Context: "until T017 merges, use dueAt ordering directly").
- */
-export function getDailyQueue(cards: DrillCard[], now: number, options: QueueOptions = {}): DrillCard[] {
-  const cap = options.cap ?? DEFAULT_QUEUE_CAP
-  return cards
-    .filter((card) => card.srs.dueAt <= now)
-    .sort((a, b) => b.playedAt - a.playedAt)
-    .slice(0, cap)
-}
 
 /**
  * User move input as (from, to, promotion?) rather than a concatenated LAN

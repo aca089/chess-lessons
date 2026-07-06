@@ -1,11 +1,9 @@
 // Hook driving the drill screen (T016): loads today's due queue, tracks the
-// active card's session state, and reports each finished card's result to an
-// SRS "result hook" — a placeholder here since the real scheduler is T017's
-// scope ("Wired into the T016 result hook" is T017's own acceptance
-// criterion, i.e. T017 plugs into this shape once it merges). Per this task's
-// Context ("until T017 merges, use dueAt ordering directly"), the queue is
-// ordered by `getDailyQueue` in session.ts using `srs.dueAt` as-is — no SM-2
-// interval math lives here.
+// active card's session state, and reports each finished card's result to
+// T017's real SM-2 scheduler (T031 wiring — closes T017's "wired into the
+// T016 result hook" AC). The queue comes from srs.ts's `getDailyQueue`
+// (dueAt filter + retired exclusion + newest-mistake-first + cap); the
+// session.ts copy was deleted (M2 review minor 3, single source of truth).
 //
 // UI-lifecycle glue (DB reads + React state), same pattern as
 // report/useReport.ts and report/detail/useLeakDetail.ts — no diagnosis/db
@@ -15,7 +13,8 @@ import type { ChessLeakDatabase } from '../../lib/db/schema'
 import { getDrillCards, getGame, putDrillCard } from '../../lib/db'
 import type { DrillCard } from '../../lib/db/types'
 import { generateDrillsForUser } from '../../lib/drills/generate'
-import { getDailyQueue, gradeSession, startCardSession, type CardSessionState, type DrillGrade } from './session'
+import { getDailyQueue, recordAttempt } from '../../lib/drills/srs'
+import { gradeSession, startCardSession, type CardSessionState, type DrillGrade } from './session'
 
 export interface DrillProvenance {
   opponent: string
@@ -42,27 +41,15 @@ export interface DrillSessionState {
 }
 
 /**
- * Default SRS update applied until T017 merges: bumps `dueAt` forward by a
- * fixed, conservative amount per grade so a card doesn't loop infinitely in
- * the same session, without inventing SM-2 interval math (T017's scope).
- * Failed cards come back soonest, clean cards latest — same ordering
- * direction the real scheduler will have, just without ease/interval fields.
+ * Result hook signature: given a finished card + grade, returns its updated
+ * `srs`. The shipped default is `recordAttempt` (src/lib/drills/srs.ts) —
+ * real SM-2 interval/ease math plus retirement. Overridable only for tests
+ * that want to inject a fake, deterministic hook.
  */
-const PLACEHOLDER_REVIEW_DELAY_MS: Record<DrillGrade, number> = {
-  failed: 10 * 60 * 1000, // 10 minutes — come back soon, same session possible
-  'with-hints': 24 * 60 * 60 * 1000, // 1 day
-  clean: 2 * 24 * 60 * 60 * 1000, // 2 days, matching T017's documented initial clean interval
-}
-
-/** The result hook signature T017 will replace: given a finished card + grade, returns its updated `srs`. */
 export type SrsResultHook = (card: DrillCard, grade: DrillGrade, now: number) => DrillCard['srs']
 
-/** Placeholder result hook — see `PLACEHOLDER_REVIEW_DELAY_MS` doc comment above. */
-export const defaultSrsResultHook: SrsResultHook = (card, grade, now) => ({
-  ...card.srs,
-  reps: card.srs.reps + 1,
-  dueAt: now + PLACEHOLDER_REVIEW_DELAY_MS[grade],
-})
+/** Shipped result hook: T017's real scheduler. */
+export const defaultSrsResultHook: SrsResultHook = (card, grade, now) => recordAttempt(card, grade, now)
 
 async function loadProvenance(db: ChessLeakDatabase, card: DrillCard, username: string): Promise<DrillProvenance> {
   const record = await getGame(db, card.gameId)
@@ -136,7 +123,7 @@ export function useDrillSession(
       }
       if (disposed) return
       const allCards = await getDrillCards(db, username as string)
-      const queue = getDailyQueue(allCards, now, { cap })
+      const queue = getDailyQueue(allCards, now, cap)
       if (disposed) return
       const first = queue[0]
       const provenance = first ? await loadProvenance(db, first, username as string) : undefined
