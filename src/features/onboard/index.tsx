@@ -1,25 +1,28 @@
 // Onboarding screen: username entry and game import (T006).
 // UX per docs/PRODUCT.md screen 1: one field, no signup, no onboarding
-// questions. Revisiting the app with an active profile skips straight to
-// analyze/report; a returning profile with zero games goes to analyze so
-// import can (re)run.
-import { useCallback, useEffect, useRef, useState } from 'react'
+// questions. Demoted to a pure entry state by T035 — it no longer decides
+// where an existing profile goes; RootRoute (src/app/RootRoute.tsx) only
+// renders this component once IndexedDB hydration has confirmed there is no
+// active profile, so this screen never needs its own redirect-on-mount check.
+import { useCallback, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Screen } from '../../app/Screen'
 import { useAppStore } from '../../app/store'
-import { db, getActiveUsername } from '../../lib/db'
+import { db, getAllProfiles, setActiveUsername } from '../../lib/db'
 import { importUser, UserNotFound, type ImportProgress } from '../../lib/import'
+import { ProfileList } from './ProfileList'
+import { useKnownProfiles } from './useKnownProfiles'
 import { UsernameBadge } from './UsernameBadge'
 
-type ImportPhase = 'idle' | 'checking' | 'importing' | 'error'
+type ImportPhase = 'idle' | 'importing' | 'error'
 
 export default function OnboardScreen() {
   const navigate = useNavigate()
-  const activeUsername = useAppStore((s) => s.username)
   const setUsername = useAppStore((s) => s.setUsername)
+  const knownProfiles = useKnownProfiles(useCallback(() => getAllProfiles(db), []))
 
   const [usernameInput, setUsernameInput] = useState('')
-  const [phase, setPhase] = useState<ImportPhase>('checking')
+  const [phase, setPhase] = useState<ImportPhase>('idle')
   const [errorKind, setErrorKind] = useState<'not-found' | 'network' | undefined>(undefined)
   const [progress, setProgress] = useState<ImportProgress | undefined>(undefined)
   const [profileInfo, setProfileInfo] = useState<
@@ -27,27 +30,14 @@ export default function OnboardScreen() {
   >(undefined)
   const navigatedRef = useRef(false)
 
-  // On mount (and whenever the active profile changes), check IndexedDB for
-  // an already-active profile and skip straight past the form if one exists.
-  useEffect(() => {
-    let cancelled = false
-    async function checkExistingProfile() {
-      const existing = await getActiveUsername(db)
-      if (cancelled) return
-      if (existing) {
-        setUsername(existing)
-        navigate('/analyze')
-        return
-      }
-      setPhase('idle')
-    }
-    checkExistingProfile()
-    return () => {
-      cancelled = true
-    }
-    // Only re-run this check when returning to onboarding with no active
-    // username (e.g. after "switch user"); avoid re-checking mid-import.
-  }, [activeUsername, navigate, setUsername])
+  const handleSelectProfile = useCallback(
+    async (username: string) => {
+      await setActiveUsername(db, username)
+      setUsername(username)
+      navigate('/')
+    },
+    [navigate, setUsername],
+  )
 
   const runImport = useCallback(
     async (username: string) => {
@@ -102,16 +92,8 @@ export default function OnboardScreen() {
     void runImport(usernameInput.trim())
   }
 
-  if (phase === 'checking') {
-    return (
-      <Screen title="Start">
-        <p className="mt-6 text-slate-400">Loading…</p>
-      </Screen>
-    )
-  }
-
   return (
-    <Screen title="Start">
+    <Screen title="Welcome">
       <h1 className="text-xl font-semibold">Chess Leak Finder</h1>
       <p className="mt-2 text-slate-400">
         Enter your Chess.com username. We&rsquo;ll fetch your Rapid games and diagnose what&rsquo;s
@@ -179,6 +161,10 @@ export default function OnboardScreen() {
               : 'Fetching profile…'}
           </p>
         </div>
+      )}
+
+      {phase === 'idle' && (
+        <ProfileList profiles={knownProfiles} onSelect={(u) => void handleSelectProfile(u)} />
       )}
     </Screen>
   )

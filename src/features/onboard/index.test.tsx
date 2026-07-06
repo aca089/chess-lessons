@@ -93,11 +93,53 @@ describe('OnboardScreen', () => {
     expect(await screen.findByText(/user not found/i)).toBeInTheDocument()
   })
 
-  it('skips straight to /analyze when a profile is already active', async () => {
-    await db.meta.put({ id: 'singleton', activeUsername: 'existinguser' })
+  // Note: "skips straight to /analyze (or /report) when a profile is already
+  // active" is no longer this screen's own responsibility as of T035 — that
+  // route policy moved to RootRoute (src/app/RootRoute.test.tsx), which only
+  // renders OnboardScreen once IndexedDB hydration confirms no active
+  // profile exists. This screen is a pure entry state.
+
+  it('lists existing local profiles and switches to one with a single tap (T035)', async () => {
+    await db.profiles.put({ username: 'existinguser', rating: 1500 })
 
     renderOnboard()
 
-    await waitFor(() => expect(screen.getByText('Analyze screen')).toBeInTheDocument())
+    const switchButton = await screen.findByRole('button', { name: /existinguser/i })
+    fireEvent.click(switchButton)
+
+    await waitFor(() => expect(useAppStore.getState().username).toBe('existinguser'))
+    const active = await db.meta.get('singleton')
+    expect(active?.activeUsername).toBe('existinguser')
+  })
+
+  it('switching profiles never touches another profile’s data (ADR-0006)', async () => {
+    await db.profiles.put({ username: 'alice', rating: 1400, lastSyncAt: 111 })
+    await db.profiles.put({ username: 'bob', rating: 1600, lastSyncAt: 222 })
+    await db.leaks.put({
+      id: 'alice:fast-move-blunders',
+      username: 'alice',
+      leakType: 'fast-move-blunders',
+      events: [{ gameId: 'g1', ply: 4 }],
+      gamesAffected: 3,
+      eloCost: 20,
+      confidence: 0.8,
+      computedAt: 333,
+    })
+    await db.meta.put({ id: 'singleton', activeUsername: 'alice' })
+
+    renderOnboard()
+    // Not the entry state yet in this render (OnboardScreen doesn't redirect
+    // itself anymore), so directly exercise the same switch path the profile
+    // menu / list use.
+    const switchButton = await screen.findByRole('button', { name: /bob/i })
+    fireEvent.click(switchButton)
+
+    await waitFor(() => expect(useAppStore.getState().username).toBe('bob'))
+
+    const aliceProfile = await db.profiles.get('alice')
+    const aliceLeaks = await db.leaks.get('alice:fast-move-blunders')
+    expect(aliceProfile).toEqual({ username: 'alice', rating: 1400, lastSyncAt: 111 })
+    expect(aliceLeaks?.gamesAffected).toBe(3)
+    expect(aliceLeaks?.events).toEqual([{ gameId: 'g1', ply: 4 }])
   })
 })
