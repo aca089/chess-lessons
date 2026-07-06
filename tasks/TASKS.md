@@ -33,3 +33,6 @@ Keep in sync with task-file frontmatter. Statuses: `todo` · `in-progress` · `b
 | [T027](T027-m1-revalidation.md) | Re-run M1 real-data validation after review fixes | 3 | done | implementer/sonnet/2026-07-05 | T021, T022, T023, T024, T025, T026 |
 | [T028](T028-timeout-cost-inversion.md) | Fix leak #2 timeout cost inversion + ADR-0007 correction | 3 | done | implementer/sonnet/2026-07-05 | — |
 | [T029](T029-pipeline-diagnosis-wiring.md) | Shipped pipeline→diagnosis wiring (GameLeakInput + final eval) | 3 | done | implementer/sonnet/2026-07-05 | — |
+| [T030](T030-drill-generation-wiring.md) | Wire drill generation into the shipped flow | 5 | todo | — | — |
+| [T031](T031-srs-wiring.md) | Wire SM-2 scheduler into the drill screen; single getDailyQueue | 5 | todo | — | — |
+| [T032](T032-m2-e2e-validation.md) | End-to-end real-data validation of the shipped flow | 5 | todo | — | T030, T031 |
