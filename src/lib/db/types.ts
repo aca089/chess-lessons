@@ -85,6 +85,14 @@ export interface SrsState {
   ease: number
   dueAt: number
   reps: number
+  /**
+   * Set once a card has "graduated" (reps >= 5 and interval > 60 days, per
+   * T017's acceptance criteria): excluded from the daily queue but kept in
+   * the table for stats. Optional/undefined means "not retired" so existing
+   * cards (and every fixture predating T017) remain valid without a
+   * migration — see docs/ARCHITECTURE.md's `drillCards` schema.
+   */
+  retired?: boolean
 }
 
 /** Player-scoped drill card generated from one of the user's mistakes. */

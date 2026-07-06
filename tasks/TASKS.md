@@ -20,7 +20,7 @@ Keep in sync with task-file frontmatter. Statuses: `todo` · `in-progress` · `b
 | [T014](T014-leak-detail.md) | Leak detail with evidence positions | 4 | done | implementer/sonnet/2026-07-05 | T013 |
 | [T015](T015-drill-generation.md) | Drill generation from mistakes | 5 | done | implementer/sonnet/2026-07-05 | T012 |
 | [T016](T016-drill-ui.md) | Drill screen with interactive board | 5 | todo | | T014, T015 |
-| [T017](T017-spaced-repetition.md) | Spaced-repetition scheduler | 5 | in-progress | implementer/sonnet/2026-07-05 | T015 |
+| [T017](T017-spaced-repetition.md) | Spaced-repetition scheduler | 5 | done | implementer/sonnet/2026-07-05 | T015 |
 | [T018](T018-incremental-sync.md) | Incremental sync and report deltas | 6 | todo | | T012 |
 | [T019](T019-deploy.md) | Deployment with COOP/COEP headers | 6 | blocked | implementer/sonnet/2026-07-05 | T013 |
 | [T020](T020-progress-trends.md) | Leak trends over time | 6 | todo | | T012, T018 |
