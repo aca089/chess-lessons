@@ -198,6 +198,24 @@ describe('StockfishWorkerManager', () => {
     expect(() => manager.dispose()).not.toThrow()
   })
 
+  it('dispose() before the UCI handshake completes rejects the in-flight search instead of hanging forever (T034)', async () => {
+    // Reproduces the browser stall: a search() call is awaiting init() (the worker has been
+    // constructed but never replied uciok/readyok yet) when dispose() fires — as happens when
+    // React StrictMode's dev-mode double-effect-mount tears down the first Engine while its
+    // Worker is still booting. Before the T034 fix, pump() would silently no-op forever once
+    // this.worker was nulled out by terminateWorker(), leaving this promise unresolved.
+    const manager = new StockfishWorkerManager({ workerScriptUrl: 'fake.js', threaded: false })
+    const searchPromise = manager.search(START_FEN, { movetimeMs: 50 })
+    await vi.waitFor(() => expect(lastWorker).not.toBeNull())
+    // Handshake never completes (no uciok/readyok emitted) before dispose.
+    expect(lastWorker!.sent).toContain('uci')
+
+    manager.dispose()
+
+    await expect(searchPromise).rejects.toBeInstanceOf(EngineCrashError)
+    expect(lastWorker!.terminated).toBe(true)
+  })
+
   it('reports the threaded flag from the selected build', () => {
     const threaded = new StockfishWorkerManager({ workerScriptUrl: 'fake.js', threaded: true })
     expect(threaded.threaded).toBe(true)

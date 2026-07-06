@@ -216,4 +216,91 @@ describe('AnalysisPipeline', () => {
     const state2After = await getAnalysisState(db, 'p2')
     expect(state2After?.status).toBe('done')
   })
+
+  // These watchdog tests pass a small real `watchdogMs` override into the constructor and run
+  // entirely under real timers, rather than faking global timers — fake-indexeddb's transactions
+  // rely on real timer/microtask scheduling internally and hang indefinitely under
+  // vi.useFakeTimers(), so a real (but short) watchdog window is the more robust test strategy.
+  const TEST_WATCHDOG_MS = 100
+
+  it('fires onStall if no evaluation completes within the watchdog window while running', async () => {
+    await upsertGames(db, [makeGame('stall-1', 3)])
+
+    // Engine that never resolves — simulates a hung evaluate() promise (T034's browser race).
+    const engine = {
+      calls: [] as { fen: string }[],
+      async evaluate(fen: string) {
+        this.calls.push({ fen })
+        return new Promise(() => {
+          // never settles
+        })
+      },
+      dispose() {},
+    }
+
+    const pipeline = new AnalysisPipeline(db, engine as unknown as Engine, TEST_WATCHDOG_MS)
+    const onStall = vi.fn()
+    // Deliberately not awaited: the underlying engine.evaluate() call never settles, so this
+    // promise never resolves/rejects either — that's the exact hang this task fixes around, not
+    // something this test needs to wait out. Swallow any eventual rejection so it doesn't surface
+    // as an unhandled rejection after the test finishes.
+    void pipeline.analyzeAll({ onStall }).catch(() => {})
+
+    await vi.waitFor(() => expect(onStall).toHaveBeenCalledTimes(1))
+    expect(pipeline.isStalled).toBe(true)
+    expect(engine.calls.length).toBeGreaterThan(0)
+
+    pipeline.stop()
+  })
+
+  it('does not fire onStall as long as evaluations keep completing (heartbeat resets the timer)', async () => {
+    const games = Array.from({ length: 3 }, (_, i) => makeGame(`hb-${i}`, 2, { endTime: 100 + i }))
+    await upsertGames(db, games)
+
+    const engine = new FakeEngine(() => ({ cp: 0, bestLine: [], depth: 5 }))
+    const pipeline = new AnalysisPipeline(db, engine as unknown as Engine, TEST_WATCHDOG_MS)
+    const onStall = vi.fn()
+
+    // Each engine call resolves immediately, so the whole run finishes well under the watchdog
+    // window in wall-clock time — proving the watchdog never fires for a healthy run.
+    await pipeline.analyzeAll({ onStall })
+
+    expect(onStall).not.toHaveBeenCalled()
+    expect(pipeline.isStalled).toBe(false)
+  })
+
+  it('pause() does not count as a stall even past the watchdog threshold', async () => {
+    await upsertGames(db, [makeGame('pause-stall', 3)])
+
+    let resolveFirst: (() => void) | undefined
+    const engine = {
+      calls: 0,
+      async evaluate() {
+        this.calls++
+        if (this.calls === 1) {
+          await new Promise<void>((resolve) => {
+            resolveFirst = resolve
+          })
+        }
+        return { cp: 0, bestLine: [], depth: 5 }
+      },
+      dispose() {},
+    }
+
+    const pipeline = new AnalysisPipeline(db, engine as unknown as Engine, TEST_WATCHDOG_MS)
+    const onStall = vi.fn()
+    const runPromise = pipeline.analyzeAll({ onStall })
+    await vi.waitFor(() => expect(engine.calls).toBeGreaterThan(0))
+
+    pipeline.pause()
+    // Wait comfortably past the watchdog window using real time — pause() clears the pending
+    // watchdog timer entirely, so no amount of real elapsed time should cause a stall.
+    await new Promise((resolve) => setTimeout(resolve, TEST_WATCHDOG_MS * 3))
+
+    expect(onStall).not.toHaveBeenCalled()
+    expect(pipeline.isStalled).toBe(false)
+
+    resolveFirst?.()
+    await runPromise
+  })
 })

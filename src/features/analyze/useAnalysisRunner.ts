@@ -1,4 +1,4 @@
-// Hook driving the analysis pipeline for the analyze screen (T009).
+// Hook driving the analysis pipeline for the analyze screen (T009, hardened by T034).
 // Owns the Engine + AnalysisPipeline lifecycle: starts on mount, resumes from
 // analysisState (persistence per ARCHITECTURE.md), pauses while the tab is
 // hidden (engine misbehaves in the background per T007/T008 worker model),
@@ -7,13 +7,16 @@
 // Kept out of src/engine and src/lib on purpose: this is UI-lifecycle glue
 // (mount/unmount, visibility, React state), not pure pipeline logic — T008
 // already owns and tests the pure pipeline in src/engine/pipeline.ts.
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createEngine, type Engine } from '../../engine'
 import { createAnalysisPipeline, type AnalysisPipeline } from '../../engine/pipeline'
 import { countGames, getGameIdsByStatus, type ChessLeakDatabase } from '../../lib/db'
 
 /** Games analyzed at or above this count unlock "view early report" (docs/PRODUCT.md screen 2). */
 export const EARLY_REPORT_UNLOCK_COUNT = 25
+
+/** A human-readable failure the UI can show with a retry action (T034 AC). */
+export type AnalysisErrorKind = 'stalled' | 'engine-crashed'
 
 export interface AnalysisRunnerState {
   /** Total games imported and eligible for analysis. */
@@ -32,6 +35,14 @@ export interface AnalysisRunnerState {
   pausedForVisibility: boolean
   /** Games analyzed is high enough to unlock the early report view. */
   earlyReportUnlocked: boolean
+  /**
+   * Set when the pipeline has visibly failed: stalled (no eval progress for
+   * STALL_WATCHDOG_MS while running) or the engine crashed/failed to init.
+   * `undefined` means healthy. Call `retry()` to clear this and resume.
+   */
+  error: AnalysisErrorKind | undefined
+  /** Retries a stalled or crashed pipeline: disposes the old engine/worker and starts fresh, resuming from analysisState. */
+  retry: () => void
 }
 
 /**
@@ -42,9 +53,15 @@ export interface AnalysisRunnerState {
  * calls out. Persistence is handled entirely by the pipeline/db layer (T008),
  * so unmounting and remounting (tab close + reopen) resumes visibly from
  * `analysisState` without this hook doing anything extra.
+ *
+ * T034 hardening: a stall watchdog (engine/pipeline.ts) and engine crash/init
+ * failures now surface as a visible `error` state with a `retry()` action,
+ * instead of a permanently silent "0 analyzed / Estimating…" or a swallowed
+ * `.catch()`. `retry()` fully re-creates the Engine (a fresh Worker) rather
+ * than trying to resume the same possibly-wedged one.
  */
 export function useAnalysisRunner(db: ChessLeakDatabase): AnalysisRunnerState {
-  const [state, setState] = useState<AnalysisRunnerState>({
+  const [state, setState] = useState<Omit<AnalysisRunnerState, 'retry'>>({
     totalGames: 0,
     analyzedGames: 0,
     shallowDoneGames: 0,
@@ -53,10 +70,19 @@ export function useAnalysisRunner(db: ChessLeakDatabase): AnalysisRunnerState {
     complete: false,
     pausedForVisibility: false,
     earlyReportUnlocked: false,
+    error: undefined,
   })
 
   const pipelineRef = useRef<AnalysisPipeline | null>(null)
   const engineRef = useRef<Engine | null>(null)
+  // Bumping this remounts the effect below, tearing down the old engine/pipeline and starting a
+  // fresh one — the mechanism behind retry().
+  const [attempt, setAttempt] = useState(0)
+
+  const retry = useCallback(() => {
+    setState((prev) => ({ ...prev, error: undefined }))
+    setAttempt((n) => n + 1)
+  }, [])
 
   useEffect(() => {
     let disposed = false
@@ -112,19 +138,26 @@ export function useAnalysisRunner(db: ChessLeakDatabase): AnalysisRunnerState {
       void refreshCounts()
     }
 
+    function onStall() {
+      if (disposed) return
+      setState((prev) => ({ ...prev, error: 'stalled' }))
+    }
+
     function runPipeline() {
       void pipeline
-        .analyzeAll({ onShallowDone, onGameComplete })
+        .analyzeAll({ onShallowDone, onGameComplete, onStall })
         .then(() => {
           if (disposed) return
           void refreshCounts()
         })
         .catch(() => {
-          // Engine crash mid-run: ARCHITECTURE.md says restart worker and
-          // resume from analysisState. Surfacing a retry affordance is
-          // future work (out of this task's early-signal scope); the
-          // pipeline's own resumability means the next mount picks up where
-          // it left off, so we stop silently rather than blanking the screen.
+          // Engine crash mid-run (worker terminated, init failed, etc): surface a visible,
+          // human-readable error with a retry action instead of silently stopping (T034 AC) —
+          // ARCHITECTURE.md's "restart worker, resume from analysisState" recovery path is what
+          // retry() below does, but the user must be told it's needed rather than staring at a
+          // progress bar that quietly stopped moving.
+          if (disposed) return
+          setState((prev) => (prev.error ? prev : { ...prev, error: 'engine-crashed' }))
         })
     }
 
@@ -153,7 +186,7 @@ export function useAnalysisRunner(db: ChessLeakDatabase): AnalysisRunnerState {
       pipeline.stop()
       engine.dispose()
     }
-  }, [db])
+  }, [db, attempt])
 
-  return state
+  return { ...state, retry }
 }

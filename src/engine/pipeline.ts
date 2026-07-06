@@ -23,6 +23,15 @@ import {
 /** Standard chess starting position — every game's ply-1 fenBefore. */
 export const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
 
+/**
+ * Stall watchdog threshold (T034 AC): if no single position evaluation completes for this long
+ * while the pipeline believes it is running (not paused, not stopped), something is wrong at a
+ * layer the pipeline itself can't detect from the outside (e.g. a hung engine promise) — an
+ * indefinite "Estimating…" must be structurally unreachable, so the pipeline surfaces a stall
+ * instead of silently doing nothing forever.
+ */
+export const STALL_WATCHDOG_MS = 60_000
+
 export interface GameProgress {
   gameId: string
   /** Games completed so far (this game included once it finishes), 1-based. */
@@ -37,6 +46,15 @@ export interface AnalyzeAllCallbacks {
   onGameComplete?: (progress: GameProgress) => void
   /** Fired once a game's shallow pass persists and is marked 'shallow-done'. */
   onShallowDone?: (gameId: string) => void
+  /** Fired after every single position evaluation persists — the watchdog's heartbeat signal. */
+  onEvalProgress?: () => void
+  /**
+   * Fired when STALL_WATCHDOG_MS elapses with no onEvalProgress heartbeat while the pipeline is
+   * running (not paused/stopped). The pipeline does not stop itself on a stall — the caller
+   * decides what "visible error state with a retry action" means for the UI; calling
+   * `analyzeAll()` again resumes from persisted `analysisState` either way.
+   */
+  onStall?: () => void
 }
 
 /** fenBefore for ply N is fenAfter of ply N-1 (or the start position for ply 1). */
@@ -66,6 +84,7 @@ async function runShallowPass(
   engine: Engine,
   game: GameRecord,
   shouldContinue: () => boolean,
+  onEvalProgress?: () => void,
 ): Promise<void> {
   const existing = await getMoveEvalsForGame(db, game.id)
   const alreadyEvaluated = new Set(existing.map((e) => e.ply))
@@ -91,6 +110,7 @@ async function runShallowPass(
       ...(result.mate !== undefined ? { mate: result.mate } : {}),
     }
     await putMoveEvals(db, [evalRow])
+    onEvalProgress?.()
   }
 }
 
@@ -128,6 +148,7 @@ async function runDeepPass(
   game: GameRecord,
   flaggedPlies: number[],
   shouldContinue: () => boolean,
+  onEvalProgress?: () => void,
 ): Promise<void> {
   const existing = await getMoveEvalsForGame(db, game.id)
   const deepAlready = new Set(existing.filter((e) => e.pass === 'deep').map((e) => e.ply))
@@ -155,6 +176,7 @@ async function runDeepPass(
       ...(result.mate !== undefined ? { mate: result.mate } : {}),
     }
     await putMoveEvals(db, [evalRow])
+    onEvalProgress?.()
   }
 }
 
@@ -165,12 +187,13 @@ async function analyzeOneGame(
   game: GameRecord,
   shouldContinue: () => boolean,
   onShallowDone?: (gameId: string) => void,
+  onEvalProgress?: () => void,
 ): Promise<void> {
   const state = await getAnalysisState(db, game.id)
   const status = state?.status ?? 'pending'
 
   if (status === 'pending') {
-    await runShallowPass(db, engine, game, shouldContinue)
+    await runShallowPass(db, engine, game, shouldContinue, onEvalProgress)
     if (!shouldContinue()) return
     await setAnalysisStatus(db, game.id, 'shallow-done')
     onShallowDone?.(game.id)
@@ -185,7 +208,7 @@ async function analyzeOneGame(
   }
   const flagged = detectSwings(evalsByPly, game.moves.length)
 
-  await runDeepPass(db, engine, game, flagged, shouldContinue)
+  await runDeepPass(db, engine, game, flagged, shouldContinue, onEvalProgress)
   if (!shouldContinue()) return
 
   await setAnalysisStatus(db, game.id, 'done')
@@ -203,18 +226,28 @@ async function analyzeOneGame(
 export class AnalysisPipeline {
   private db: ChessLeakDatabase
   private engine: Engine
+  private watchdogMs: number
   private paused = false
   private stopped = false
+  private stalled = false
   private running: Promise<void> | null = null
+  private watchdogHandle: ReturnType<typeof setTimeout> | null = null
 
-  constructor(db: ChessLeakDatabase, engine: Engine) {
+  /**
+   * `watchdogMs` overrides STALL_WATCHDOG_MS — exposed for tests so they can use a small real
+   * value with real timers instead of faking global timers (fake-indexeddb's transactions rely on
+   * real timer/microtask scheduling and hang under `vi.useFakeTimers()`).
+   */
+  constructor(db: ChessLeakDatabase, engine: Engine, watchdogMs: number = STALL_WATCHDOG_MS) {
     this.db = db
     this.engine = engine
+    this.watchdogMs = watchdogMs
   }
 
   /** Pause after the current in-flight engine call resolves. Safe to call repeatedly. */
   pause(): void {
     this.paused = true
+    this.clearWatchdog()
   }
 
   /** Clears a pause set by pause(). Does not restart a stopped pipeline — call analyzeAll() again. */
@@ -225,16 +258,47 @@ export class AnalysisPipeline {
   /** Permanently stops this pipeline instance (e.g. on dispose). */
   stop(): void {
     this.stopped = true
+    this.clearWatchdog()
+  }
+
+  /** True once the stall watchdog has fired for the current run and neither paused() nor a fresh analyzeAll() has cleared it. */
+  get isStalled(): boolean {
+    return this.stalled
   }
 
   private shouldContinue = (): boolean => !this.paused && !this.stopped
 
+  private clearWatchdog(): void {
+    if (this.watchdogHandle !== null) {
+      clearTimeout(this.watchdogHandle)
+      this.watchdogHandle = null
+    }
+  }
+
+  /**
+   * (Re)arms the stall watchdog: if armWatchdog isn't called again (i.e. no eval progresses)
+   * within watchdogMs, and the pipeline still believes it's running (not paused/stopped),
+   * fire onStall. Called once at run start and again on every onEvalProgress heartbeat, so the
+   * timer always measures "time since the last completed evaluation," not "time since run start."
+   */
+  private armWatchdog(onStall?: () => void): void {
+    this.clearWatchdog()
+    this.watchdogHandle = setTimeout(() => {
+      this.watchdogHandle = null
+      if (!this.shouldContinue()) return // paused/stopped is its own honest state, not a stall
+      this.stalled = true
+      onStall?.()
+    }, this.watchdogMs)
+  }
+
   /**
    * Runs the pipeline over every stored game not yet 'done', newest-first.
-   * Safe to call again after pause() to resume from where it left off.
+   * Safe to call again after pause() to resume from where it left off, or as the "retry" action
+   * once a stall has been surfaced — a fresh call always clears `isStalled`.
    */
   async analyzeAll(callbacks: AnalyzeAllCallbacks = {}): Promise<void> {
     this.paused = false
+    this.stalled = false
     this.running = this.run(callbacks)
     return this.running
   }
@@ -252,26 +316,43 @@ export class AnalysisPipeline {
     let completed = 0
     let totalElapsedMs = 0
 
-    for (const game of games) {
-      if (!this.shouldContinue()) return
+    this.armWatchdog(callbacks.onStall)
+    const onEvalProgress = (): void => {
+      callbacks.onEvalProgress?.()
+      this.armWatchdog(callbacks.onStall)
+    }
 
-      const state = await getAnalysisState(this.db, game.id)
-      if (state?.status === 'done') {
-        completed++
-        continue
+    try {
+      for (const game of games) {
+        if (!this.shouldContinue()) return
+
+        const state = await getAnalysisState(this.db, game.id)
+        if (state?.status === 'done') {
+          completed++
+          continue
+        }
+
+        const start = Date.now()
+        await analyzeOneGame(
+          this.db,
+          this.engine,
+          game,
+          this.shouldContinue,
+          callbacks.onShallowDone,
+          onEvalProgress,
+        )
+        if (!this.shouldContinue()) return
+
+        const finalState = await getAnalysisState(this.db, game.id)
+        if (finalState?.status === 'done') {
+          totalElapsedMs += Date.now() - start
+          completed++
+          const avgSecondsPerGame = completed > 0 ? totalElapsedMs / completed / 1000 : 0
+          callbacks.onGameComplete?.({ gameId: game.id, completed, total, avgSecondsPerGame })
+        }
       }
-
-      const start = Date.now()
-      await analyzeOneGame(this.db, this.engine, game, this.shouldContinue, callbacks.onShallowDone)
-      if (!this.shouldContinue()) return
-
-      const finalState = await getAnalysisState(this.db, game.id)
-      if (finalState?.status === 'done') {
-        totalElapsedMs += Date.now() - start
-        completed++
-        const avgSecondsPerGame = completed > 0 ? totalElapsedMs / completed / 1000 : 0
-        callbacks.onGameComplete?.({ gameId: game.id, completed, total, avgSecondsPerGame })
-      }
+    } finally {
+      this.clearWatchdog()
     }
   }
 }

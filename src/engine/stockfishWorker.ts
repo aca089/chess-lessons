@@ -32,6 +32,10 @@ export class StockfishWorkerManager {
   private currentBestSoFar: { depth: number; cp?: number; mate?: number; pv?: string[] } | null = null
   private timeoutHandle: ReturnType<typeof setTimeout> | null = null
   private disposed = false
+  /** Set while bootAndHandshake()'s promise is in flight, so dispose() can settle it immediately
+   * instead of leaving any `await this.init()` caller (e.g. search()) hanging forever waiting for
+   * a handshake that will now never complete (see T034 completion notes). */
+  private pendingHandshakeReject: ((err: Error) => void) | null = null
 
   constructor(build: StockfishBuild = selectStockfishBuild()) {
     this.build = build
@@ -51,11 +55,17 @@ export class StockfishWorkerManager {
 
   private bootAndHandshake(): Promise<void> {
     return new Promise((resolve, reject) => {
+      const settleReject = (err: Error): void => {
+        this.pendingHandshakeReject = null
+        reject(err)
+      }
+      this.pendingHandshakeReject = settleReject
+
       let worker: Worker
       try {
         worker = new Worker(this.build.workerScriptUrl, { name: 'stockfish' })
       } catch (err) {
-        reject(err instanceof Error ? err : new Error(String(err)))
+        settleReject(err instanceof Error ? err : new Error(String(err)))
         return
       }
       this.worker = worker
@@ -68,12 +78,13 @@ export class StockfishWorkerManager {
         } else if (line.trim() === 'readyok') {
           worker.removeEventListener('message', onHandshakeMessage)
           this.attachRuntimeListeners(worker)
+          this.pendingHandshakeReject = null
           resolve()
         }
       }
       worker.addEventListener('message', onHandshakeMessage)
       worker.addEventListener('error', (err) => {
-        reject(new EngineCrashError(`Stockfish worker failed to start: ${err.message}`))
+        settleReject(new EngineCrashError(`Stockfish worker failed to start: ${err.message}`))
       })
 
       worker.postMessage('uci')
@@ -136,6 +147,16 @@ export class StockfishWorkerManager {
   async search(fen: string, options: EvaluateOptions = {}): Promise<UciSearchResult> {
     if (this.disposed) throw new Error('Cannot search on a disposed engine')
     await this.init()
+    // dispose() (or a crash+failed-restart) can resolve/settle while this call was awaiting
+    // init() above — without this check the search below would queue against a worker that no
+    // longer exists (or never will), and pump()'s `!this.worker` guard would silently no-op
+    // forever, leaving this promise permanently unresolved (the root cause of T034's browser
+    // stall: React StrictMode's dev-mode double-effect-mount disposes the first Engine while its
+    // Worker boot/handshake is still in flight, and the pending evaluate() call from the first
+    // pipeline run hung forever with no rejection, no timeout, and no visible error).
+    if (this.disposed || !this.worker) {
+      throw new EngineCrashError('Engine disposed or worker unavailable before search could start')
+    }
     return new Promise<UciSearchResult>((resolve, reject) => {
       this.queue.push({ fen, options, resolve, reject })
       this.pump()
@@ -224,6 +245,14 @@ export class StockfishWorkerManager {
     if (this.disposed) return
     this.disposed = true
     this.clearTimeout()
+    // Settle a boot/handshake in flight so any search() call awaiting init() (this.ready) above
+    // wakes up immediately with a rejection instead of hanging forever once the worker it was
+    // waiting on is terminated below (see T034 completion notes for the exact race).
+    if (this.pendingHandshakeReject) {
+      const rejectHandshake = this.pendingHandshakeReject
+      this.pendingHandshakeReject = null
+      rejectHandshake(new EngineCrashError('Engine disposed before handshake completed'))
+    }
     const search = this.current
     this.current = null
     if (search) {
