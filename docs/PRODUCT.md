@@ -28,6 +28,14 @@ Chess.com Rapid players, roughly 600–2000 rating. Initial user: the product ow
 4. **Drills** — short daily queue built from the user's own mistakes. Every card carries a provenance line ("From your game on 12 Jun — you played Qxb2 here and lost"). Never drop the provenance line.
 5. **Return visit** — new games fetched and analyzed in under a minute, report deltas shown ("fast-move blunders down 40% over your last 30 games"), today's drills ready. Target session: a two-minute check-in after playing.
 
+## Navigation model (revised 2026-07-06, owner feedback)
+
+- **Name**: the product is called **Chess X-Ray** (was "Chess Leak Finder"; changed by owner request, applied by T036).
+- **Desktop (≥768px)**: persistent left sidebar — app name, then Analyze / Report / Drills, with a profile block at the bottom (active username + rating, menu: switch user, re-sync). No top tab bar.
+- **Mobile (<768px)**: bottom tab bar with the three destinations; slim top bar with app name and a profile chip opening the same switch menu.
+- **Onboarding is an entry state, not a destination.** There is no "Start" tab. `/` shows onboarding only when no active profile exists; otherwise it redirects to the report (or the analyze screen while the initial backfill is running).
+- **Switching users is always reachable** via the profile block/chip, lists existing local profiles, and never destroys another profile's data (ADR-0006).
+
 ## Product principles
 
 - **No signup before value.** The username-only entry is a structural advantage; protect it.

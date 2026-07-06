@@ -13,6 +13,7 @@ Owned by the user + planning model. Task details live in `tasks/`; this file is 
 | 4 | Report | T013–T014 | Top-3 leak report with evidence positions on a board |
 | 5 | Training | T015–T017 | Daily drill queue from own mistakes, spaced repetition |
 | 6 | Loop & ship | T018–T020 | Incremental sync, deploy with COOP/COEP, progress trends |
+| 7 | Feedback round 1 | T033–T036 | Owner's 2026-07-06 review addressed: analysis stall fixed (T034), sidebar navigation + profile switching (T035), rename (T036), and the populated-UI click-through (T033) finally witnessed |
 
 ## Milestones
 
@@ -50,3 +51,4 @@ Diagnosis before report UI (phases 3 before 4) because M1 is the riskiest bet: i
 - Phases 4–5 (T013–T017) implemented (2026-07-05/06); T028/T029 landed and verified.
 - M2 review (2026-07-06): NEEDS WORK — [docs/reviews/M2-review-2026-07-06.md](reviews/M2-review-2026-07-06.md). Resolved: T030 (drill-generation wiring), T031 (SM-2 wiring), T032 (real-data validation) landed; ADR-0007 accepted by the product owner.
 - **M2 re-review (2026-07-06): APPROVED WITH FOLLOW-UPS** — [docs/reviews/M2-re-review-2026-07-06.md](reviews/M2-re-review-2026-07-06.md). Both blockers verified fixed in the code with substantive hook-level tests; T032's headless validation independently spot-checked. One major follow-up: T033 (populated-state browser click-through — the rendered report/detail/drill UI has never been seen with real data; T032's "renders" AC clause overstated its headless run). M2 exits; phase 6's remainder (T019, pending credentials) may proceed; the M3 review must verify T033. Open user decision (non-blocking): drill-queue density (~4 cards/100 games by design — widen suitability or keep sparse-but-high-quality).
+- **Owner review, feedback round 1 (2026-07-06)**: the owner attempted T033's click-through and found (1) analysis permanently stuck at 0/100 for a fresh profile in the browser — **T034, critical, highest priority on the board**; (2) top-tab navigation rejected, no way to switch username — T035 (spec now in PRODUCT.md "Navigation model"); (3) name rejected — T036 (renames to Chess X-Ray, depends on T035). T033 now depends on T034. Ordering: T034 and T035 can run in parallel (disjoint files); T036 after T035; T033 re-run after T034; T019 (deploy) should wait for all of phase 7 so what ships is what the owner approved. The M3 review must verify T033 AND phase 7.

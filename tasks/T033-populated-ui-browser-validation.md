@@ -4,7 +4,7 @@ title: Populated-state browser validation of report, detail, and drill screens
 phase: 5
 status: todo
 owner: ""
-depends_on: []
+depends_on: [T034]
 ---
 
 ## Goal
@@ -23,6 +23,11 @@ clicking through their own account is the ideal executor (it doubles as the prod
 an agent with browser tooling (dev server + browser automation) is an acceptable substitute.
 Analysis of ~100 games takes ~20–25 min of wall clock; a previously analyzed IndexedDB profile can
 be reused if one exists.
+
+**Update 2026-07-06:** the owner attempted this click-through and was blocked immediately — analysis
+never progressed for a fresh profile (see T034, now a dependency). Re-run this validation only after
+T034 lands, and prefer a fresh-profile run so it exercises the fixed path. The owner's other feedback
+from the same session became T035 (navigation) and T036 (rename).
 
 ## Acceptance criteria
 - [ ] /report rendered with a real ranked list; top-3 leak types, evidence counts, and Elo costs
