@@ -2,8 +2,8 @@
 id: T017
 title: Spaced-repetition scheduler
 phase: 5
-status: todo
-owner: ""
+status: in-progress
+owner: "implementer/sonnet/2026-07-05"
 depends_on: [T015]
 ---
 
