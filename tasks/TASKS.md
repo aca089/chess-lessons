@@ -36,3 +36,4 @@ Keep in sync with task-file frontmatter. Statuses: `todo` · `in-progress` · `b
 | [T030](T030-drill-generation-wiring.md) | Wire drill generation into the shipped flow | 5 | done | implementer/sonnet/2026-07-06 | — |
 | [T031](T031-srs-wiring.md) | Wire SM-2 scheduler into the drill screen; single getDailyQueue | 5 | done | implementer/sonnet/2026-07-06 | — |
 | [T032](T032-m2-e2e-validation.md) | End-to-end real-data validation of the shipped flow | 5 | done | implementer/sonnet/2026-07-06 | T030, T031 |
+| [T033](T033-populated-ui-browser-validation.md) | Populated-state browser validation of report/detail/drill screens | 5 | todo | — | — |
