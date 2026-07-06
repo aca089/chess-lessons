@@ -2,8 +2,8 @@
 id: T031
 title: Wire the SM-2 scheduler into the drill screen; single getDailyQueue
 phase: 5
-status: todo
-owner: ""
+status: in-progress
+owner: implementer/sonnet/2026-07-06
 depends_on: []
 ---
 
