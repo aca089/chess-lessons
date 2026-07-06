@@ -375,3 +375,36 @@ docs-only-fix carve-out extended pragmatically to this Definition-of-Done-blocki
 If a future task adds more effect re-fires to hooks with a `loading` flag exposed to tests via
 `waitFor`, make sure `loading` flips back to `true` synchronously on every re-fire, not just on
 mount, or this exact class of stale-state assertion race will reappear.
+
+### 2026-07-06 · T034 · implementer/sonnet
+
+- **Expected:** the task's `## Files` list names `src/features/analyze/**`, `src/engine/pipeline.ts`,
+  and "`src/engine/` worker wiring as needed" — the last clause deliberately open-ended per the
+  task author's own framing (the root cause was unknown going in).
+- **Found:** the real root cause was in `src/engine/stockfishAssets.ts` (not literally named), not
+  in `pipeline.ts` or the UI. The vendored `stockfish` npm package's worker-entry script treats a
+  `#<wasmUrl>,worker` hash suffix as a signal that short-circuits its own bootstrap boolean
+  expression (`A || B || (C ? D : E)`) to `true` before ever reaching `E` — the branch that
+  fetches the wasm binary and assigns `self.onmessage`. T007's original `withWasmHash()` appended
+  `,worker` believing it was required to select "worker mode"; it actually silently disabled the
+  worker's own UCI handshake. This reproduces the exact "0 of N / Estimating…" browser stall with
+  a single, ordinary mount — no StrictMode double-mount needed — and was missed until now because
+  every existing test (`stockfish.integration.test.ts`, all engine unit tests) uses either the
+  Node-loader code path (different branch of the same expression) or mocked Workers, never a real
+  browser Worker actually executing the vendored script.
+- **Did:** fixed `withWasmHash()` to drop the `,worker` suffix (covered by this task's "worker
+  wiring as needed" clause — a one-line change to an existing helper in the same directory the
+  task already scoped, not a new module). Verified end-to-end against a real, system-installed
+  Chrome via `playwright-core` (fetched with `npm install --no-save` into a scratch directory
+  outside the repo — nothing added to this repo's `package.json`/`node_modules`, so no ADR
+  needed): confirmed the pre-fix hang (worker never responds to `uci`, `self.onmessage` stays
+  `typeof "object"`) and the post-fix success (handshake completes, "0 of N" advances to "N of N"
+  in ~1-2s) in both `npm run dev` and the production `vite preview` build. Also fixed a real,
+  secondary StrictMode-dev-mode race in `stockfishWorker.ts` (dispose-during-handshake leaving a
+  `search()` promise unresolved forever) — genuine but not the primary reported symptom, since it
+  only manifests under React StrictMode's double-effect-mount, not a single ordinary mount.
+- **Follow-up:** if a future Stockfish package version upgrade changes the vendored `.js` build's
+  minified bootstrap logic, re-verify the hash-suffix assumption documented in
+  `stockfishAssets.ts`'s `selectStockfishBuild` doc comment — it depends on reading the current
+  build's exact boolean-expression structure, which the npm package does not treat as a stable
+  public API.

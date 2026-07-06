@@ -28,9 +28,28 @@ export interface StockfishBuild {
  *
  * The emscripten-generated engine scripts fetch their `.wasm` binary relative to their own script
  * URL by default, which breaks once Vite hashes/relocates assets independently. The script
- * supports overriding this via a `#<wasmUrl>,worker` suffix on its own URL (see
+ * supports overriding this via a `#<wasmUrl>` suffix on its own URL (see
  * node_modules/stockfish/bin/*.js: `self.location.hash.substr(1).split(",")`), so we build the
  * worker script URL with that hash pointing at the co-resolved `.wasm` asset URL.
+ *
+ * T034: do NOT append a `,worker` second field to the hash. The script's own bootstrap tail is,
+ * unminified, roughly:
+ *   ("worker" === self.location.hash.split(",")[1])
+ *     || (node worker_threads check)
+ *     || (browser-dedicated-worker check ? <node setup> : <THE REAL BROWSER WORKER SETUP,
+ *         including fetching the wasm and assigning self.onmessage>)
+ * i.e. `self.location.hash.split(",")[1] === "worker"` short-circuits the whole `||` chain to
+ * `true` *without ever reaching the real worker setup* — it reads like a leftover/internal
+ * signal for a different embedding, not something callers are meant to opt into. Appending
+ * `,worker` (as this file previously did, believing it was required to select "worker mode")
+ * silently disabled the script's own onmessage handler and wasm fetch: the Worker loads and sits
+ * there forever, never answering `uci`, with no error event — exactly the "0 of N games analyzed
+ * / Estimating…" browser stall reported against a fresh profile (StrictMode's dispose-during-
+ * handshake race, fixed separately in stockfishWorker.ts, was a real but secondary bug; this is
+ * the one that reproduced with a single, ordinary mount too). Confirmed by reading
+ * self.location.hash inside the actual worker via Playwright/CDP and observing `self.onmessage`
+ * stayed `typeof "object"` (i.e. never assigned a function) with the old `,worker` suffix, and
+ * became a real handshake (`uciok`/`readyok`) once the suffix was removed.
  */
 export function selectStockfishBuild(isCrossOriginIsolated: boolean = detectCrossOriginIsolated()): StockfishBuild {
   if (isCrossOriginIsolated) {
@@ -46,7 +65,7 @@ export function selectStockfishBuild(isCrossOriginIsolated: boolean = detectCros
 }
 
 function withWasmHash(scriptUrl: string, wasmUrl: string): string {
-  return `${scriptUrl}#${encodeURIComponent(wasmUrl)},worker`
+  return `${scriptUrl}#${encodeURIComponent(wasmUrl)}`
 }
 
 function detectCrossOriginIsolated(): boolean {
