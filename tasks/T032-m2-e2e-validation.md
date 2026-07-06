@@ -2,8 +2,8 @@
 id: T032
 title: End-to-end real-data validation of the shipped flow (M2 exit evidence)
 phase: 5
-status: todo
-owner: ""
+status: in-progress
+owner: "implementer/sonnet/2026-07-06"
 depends_on: [T030, T031]
 ---
 
