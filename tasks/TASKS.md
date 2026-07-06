@@ -23,7 +23,7 @@ Keep in sync with task-file frontmatter. Statuses: `todo` · `in-progress` · `b
 | [T017](T017-spaced-repetition.md) | Spaced-repetition scheduler | 5 | done | implementer/sonnet/2026-07-05 | T015 |
 | [T018](T018-incremental-sync.md) | Incremental sync and report deltas | 6 | done | implementer/sonnet/2026-07-05 | T012 |
 | [T019](T019-deploy.md) | Deployment with COOP/COEP headers | 6 | blocked | implementer/sonnet/2026-07-05 | T013 |
-| [T020](T020-progress-trends.md) | Leak trends over time | 6 | in-progress | implementer/sonnet/2026-07-06 | T012, T018 |
+| [T020](T020-progress-trends.md) | Leak trends over time | 6 | done | implementer/sonnet/2026-07-06 | T012, T018 |
 | [T021](T021-per-side-clock-semantics.md) | Fix per-side clock semantics (timeSpentSecs, clockBefore) | 3 | done | implementer/sonnet/2026-07-05 | — |
 | [T022](T022-missed-tactic-gate.md) | Leak #4 tactic gate and pin/skewer tightening | 3 | done | implementer/sonnet/2026-07-05 | — |
 | [T023](T023-hanging-pieces-spec.md) | Leak #3 per spec; remove double-counting | 3 | done | implementer/sonnet/2026-07-05 | T022 |
