@@ -2,8 +2,8 @@
 id: T018
 title: Incremental sync and report deltas
 phase: 6
-status: todo
-owner: ""
+status: in-progress
+owner: "implementer/sonnet/2026-07-05"
 depends_on: [T012]
 ---
 
