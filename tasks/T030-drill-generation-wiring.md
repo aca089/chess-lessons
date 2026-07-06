@@ -2,8 +2,8 @@
 id: T030
 title: Wire drill generation into the shipped flow
 phase: 5
-status: todo
-owner: ""
+status: in-progress
+owner: "implementer/sonnet/2026-07-06"
 depends_on: []
 ---
 
