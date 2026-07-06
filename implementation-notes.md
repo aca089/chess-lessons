@@ -66,6 +66,39 @@ Everything smaller: log it here and continue.
   toward leak #4 (e.g. for motif-specific coaching copy), that would need an explicit taxonomy
   change, not a code-only fix, since it reverses this disjointness reading.
 
+### 2026-07-05 · T015 · implementer/sonnet
+
+- **Expected:** the task's AC signature `generateDrills(events, evals) -> DrillCard[]` implied
+  `events` are plain `ErrorEvent[]` (T010's shape); the AC also lists `gameId`, `playedAt`, and
+  "opponent name" as card/UI-visible fields, and says the winP-gap suitability check should be
+  "verified with a quick multi-PV or second-move eval."
+- **Found:** two gaps between the AC and what's actually buildable from existing modules: (1)
+  `ErrorEvent` (src/lib/diagnosis/events.ts, owned by T010, not in this task's `## Files`) carries
+  `gameId` but has no `opponent`/`playedAt` fields — those live one level up, on the persisted
+  `GameRecord`; (2) no multi-PV or second-best-move evaluation exists anywhere in the codebase
+  (checked `src/engine/*`, `MoveEval`, `uciProtocol.ts`) — `MoveEval` stores only a single best
+  line per (gameId, ply, pass), so a literal "winP gap between best and second-best move" cannot
+  be computed without an engine change, which is out of this task's scope (`src/lib/drills/generate.ts`
+  only).
+- **Did:** (1) defined `DrillSourceEvent extends ErrorEvent` with `opponent`/`playedAt` added at
+  the wiring layer (a new `generateDrillsForUser(db, username, now?)` in the same owned file,
+  joining `buildGameLeakInputsForUser`'s events with `getGame`'s opponent/endTime — same "caller
+  wires it" pattern T010/T012 already established) rather than widening `ErrorEvent` itself (out
+  of scope, and `events.ts` has no independent use for provenance data). (2) proxied the "winP gap
+  >= 15" check with the event's own `drop` field (`event.drop >= MIN_WINP_GAP`) — the only
+  winP-point signal already computed without an engine query, and a defensible lower bound: a
+  drop is exactly "winP before the miss minus winP after," so a big drop already implies the move
+  played was far worse than *something* at that position, even without confirming the second-best
+  alternative was also far worse. Both are conservative (smaller scope: no engine/type changes;
+  closest to documented behavior: same signal type, no new formula) per AGENTS.md's deviation
+  rule, not ADR-level (no taxonomy threshold changed — `MIN_WINP_GAP=15` is the task's own number,
+  not a new one; no accepted ADR contradicted).
+- **Follow-up:** if a later task adds multi-PV/second-move eval capture to the engine/pipeline
+  (T017 or a new task), `classifyEvent` in `src/lib/drills/generate.ts` should switch from
+  `event.drop` to an actual best-vs-second-best winP comparison — the rejection reason
+  `'winp-gap-too-small'` and the `MIN_WINP_GAP` constant are already named generically enough to
+  not need renaming when that lands.
+
 ## Gotchas and environment notes
 
 Non-deviation observations worth sharing across agents and vendors — flaky tooling, API quirks not yet in the reference docs, Windows-specific issues. Same append-only rule.
