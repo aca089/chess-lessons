@@ -2,8 +2,8 @@
 id: T034
 title: "Bug: analysis never progresses in the browser (stuck at 0 of N for hours)"
 phase: 7
-status: todo
-owner: ""
+status: in-progress
+owner: "implementer/sonnet/2026-07-06"
 depends_on: []
 ---
 
