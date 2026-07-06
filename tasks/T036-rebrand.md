@@ -2,8 +2,8 @@
 id: T036
 title: Rename the app (drop "Chess Leak Finder")
 phase: 7
-status: todo
-owner: ""
+status: in-progress
+owner: "implementer/sonnet/2026-07-06"
 depends_on: [T035]
 ---
 
