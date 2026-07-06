@@ -183,3 +183,27 @@ Stockfish fallback exercised), and a local Lighthouse mobile run on the onboard 
 out in `tasks/T019-deploy.md` under `## Blocked` and in `docs/deployment.md`. Not a spec deviation
 (no ADR/threshold conflict) — a genuine external-credential blocker, so no ADR was written; this is
 purely a gotcha for whoever picks this back up.
+
+### 2026-07-05 · T017 · implementer/sonnet
+
+- **Expected:** the task's AC requires cards with reps ≥ 5 and interval > 60 days to be "marked
+  `retired`", implying a persisted field to mark, but `docs/ARCHITECTURE.md`'s `SrsState` shape
+  (`{ interval, ease, dueAt, reps }`) has no such field, and `src/lib/db/types.ts` is owned by T005
+  (already `done`), not listed in T017's own `## Files` (`src/lib/drills/srs.ts`, tests).
+- **Found:** no existing field anywhere in the schema to persist "retired" on; deriving it
+  transiently (recompute reps/interval >= threshold on every read, never store it) would silently
+  "un-retire" a card if a future SM-2 tweak changed how interval is computed, since nothing would
+  freeze the graduation decision at the moment it happened.
+- **Did:** added one optional field, `retired?: boolean`, to `SrsState` in `src/lib/db/types.ts`.
+  Conservative because: (1) smallest possible change — one optional field, not a new table or a
+  restructured shape; (2) fully backward-compatible — every existing `SrsState` literal (T015's
+  `toDrillCard`, `schema.test.ts` fixtures) omits it and still type-checks; (3) `isRetired()` in the
+  new `srs.ts` treats `undefined` as "not retired" so no migration is needed. Not an ADR-level
+  change: it doesn't contradict an accepted ADR or alter a taxonomy threshold, it's a strict
+  additive field needed to satisfy this task's own explicit AC wording.
+- **Follow-up:** none expected. If a future task revisits the `drillCards` schema, note that
+  `retired` is read by `getDailyQueue` (excludes retired cards) but not yet by any DB accessor
+  filter in `src/lib/db/drillCards.ts` (`getDueDrillCards` still returns retired cards whose
+  `dueAt` matches — the exclusion happens at the pure `getDailyQueue` layer in `src/lib/drills/`,
+  which is where T017's `## Files` scope lives). A future stats screen wanting "retired cards only"
+  can query `getDrillCards` + filter by `srs.retired` directly.
