@@ -2,8 +2,8 @@
 id: T020
 title: Leak trends over time
 phase: 6
-status: todo
-owner: ""
+status: in-progress
+owner: "implementer/sonnet/2026-07-06"
 depends_on: [T012, T018]
 ---
 
