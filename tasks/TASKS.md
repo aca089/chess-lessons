@@ -37,6 +37,6 @@ Keep in sync with task-file frontmatter. Statuses: `todo` · `in-progress` · `b
 | [T031](T031-srs-wiring.md) | Wire SM-2 scheduler into the drill screen; single getDailyQueue | 5 | done | implementer/sonnet/2026-07-06 | — |
 | [T032](T032-m2-e2e-validation.md) | End-to-end real-data validation of the shipped flow | 5 | done | implementer/sonnet/2026-07-06 | T030, T031 |
 | [T033](T033-populated-ui-browser-validation.md) | Populated-state browser validation of report/detail/drill screens | 5 | todo | — | T034 |
-| [T034](T034-analysis-stall-fix.md) | Bug: analysis never progresses in browser (critical) | 7 | todo | | — |
+| [T034](T034-analysis-stall-fix.md) | Bug: analysis never progresses in browser (critical) | 7 | done | implementer/sonnet/2026-07-06 | — |
 | [T035](T035-navigation-redesign.md) | Navigation redesign — sidebar, no Start tab, profile switcher | 7 | done | implementer/sonnet/2026-07-06 | — |
 | [T036](T036-rebrand.md) | Rename the app to Chess X-Ray | 7 | done | implementer/sonnet/2026-07-06 | T035 |

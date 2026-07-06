@@ -21,9 +21,25 @@ function formatEta(etaSeconds: number | undefined): string {
   return `~${minutes} min remaining`
 }
 
+function errorMessage(kind: 'stalled' | 'engine-crashed'): string {
+  if (kind === 'stalled') {
+    return "Analysis hasn't made progress in a while and may be stuck."
+  }
+  return 'The chess engine crashed or failed to start.'
+}
+
 export default function AnalyzeScreen() {
-  const { totalGames, analyzedGames, shallowDoneGames, etaSeconds, complete, pausedForVisibility, earlyReportUnlocked } =
-    useAnalysisRunner(db)
+  const {
+    totalGames,
+    analyzedGames,
+    shallowDoneGames,
+    etaSeconds,
+    complete,
+    pausedForVisibility,
+    earlyReportUnlocked,
+    error,
+    retry,
+  } = useAnalysisRunner(db)
 
   const percent = totalGames > 0 ? Math.min(100, Math.round((analyzedGames / totalGames) * 100)) : 0
 
@@ -54,11 +70,24 @@ export default function AnalyzeScreen() {
               ? 'Waiting for games to import…'
               : `${analyzedGames} of ${totalGames} games analyzed`}
           </span>
-          <span>{complete ? 'Done' : formatEta(etaSeconds)}</span>
+          <span>{complete ? 'Done' : error ? 'Stopped' : formatEta(etaSeconds)}</span>
         </div>
       </div>
 
-      {pausedForVisibility && (
+      {error && (
+        <div className="mt-3 rounded-lg border border-red-800 bg-red-950/50 p-4" role="alert">
+          <p className="text-sm text-red-300">{errorMessage(error)}</p>
+          <button
+            type="button"
+            onClick={retry}
+            className="mt-3 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-red-500"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {!error && pausedForVisibility && (
         <p className="mt-3 text-sm text-amber-400" role="status">
           Paused while this tab is in the background. It will resume automatically when you come
           back.
