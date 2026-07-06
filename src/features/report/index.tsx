@@ -13,7 +13,9 @@ import { db } from '../../lib/db'
 import type { Leak } from '../../lib/diagnosis/rank'
 import { copyForLeakType } from './copy'
 import { dateRangeLabel, evidenceLine } from './evidenceLine'
+import { SyncStatusBar } from './SyncStatus'
 import { REPORT_MIN_ANALYZED_GAMES, useReport } from './useReport'
+import { useSyncStatus } from './useSyncStatus'
 
 const CONFIDENCE_LABEL: Record<Leak['confidenceTier'], string> = {
   high: 'High confidence',
@@ -140,6 +142,7 @@ function ReportHeader({
 export default function ReportScreen() {
   const username = useAppStore((s) => s.username)
   const { loading, hasEnoughData, analysisInProgress, leaks, basis } = useReport(db, username)
+  const syncStatus = useSyncStatus(db, username)
 
   if (loading) {
     return (
@@ -174,6 +177,7 @@ export default function ReportScreen() {
         >
           View analysis progress
         </Link>
+        <SyncStatusBar syncStatus={syncStatus} />
       </Screen>
     )
   }
@@ -192,6 +196,8 @@ export default function ReportScreen() {
         rating={basis.rating}
         analysisInProgress={analysisInProgress}
       />
+
+      <SyncStatusBar syncStatus={syncStatus} />
 
       {top3.length === 0 ? (
         <p className="mt-6 text-sm text-slate-400">

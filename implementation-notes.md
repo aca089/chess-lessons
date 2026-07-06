@@ -207,3 +207,51 @@ purely a gotcha for whoever picks this back up.
   `dueAt` matches — the exclusion happens at the pure `getDailyQueue` layer in `src/lib/drills/`,
   which is where T017's `## Files` scope lives). A future stats screen wanting "retired cards only"
   can query `getDrillCards` + filter by `srs.retired` directly.
+
+### 2026-07-05 · T018 · implementer/sonnet
+
+- **Expected:** the task's first AC says "on app open with existing data" triggers a sync; the
+  `## Files` scope is `src/lib/sync.ts`, `src/lib/diagnosis/deltas.ts`, and "small UI touches in
+  report/home" — no dedicated "home" screen exists yet, and the natural "app open" entry points
+  (`OnboardScreen`'s existing-profile redirect, `AnalyzeScreen`'s mount) belong to T006/T009, not
+  listed in this task's `## Files`.
+- **Found:** wiring sync into the true earliest "app open" moment (onboarding's existing-profile
+  check, before it redirects to `/analyze`) would require editing `src/features/onboard/index.tsx`
+  and/or `src/features/analyze/index.tsx`, both outside this task's file scope and owned by other
+  tasks' completion.
+- **Did:** wired the sync-on-mount + manual-refresh + delta display into `ReportScreen`
+  (`src/features/report/index.tsx`, explicitly named by this task's `## Files` as "report/home") via
+  a new `useSyncStatus` hook + `SyncStatusBar` component colocated in `src/features/report/`. This is
+  the conservative, smaller-scope choice (no cross-task file edits) and matches docs/PRODUCT.md
+  screen 5's own framing, which shows sync status and deltas on the report screen specifically. A
+  user's first `/report` visit after opening the app still triggers the sync — "app open" is
+  satisfied for the primary return-visit flow (check report → sync runs) even though a user who only
+  visits `/analyze` on a given session won't trigger a sync until they open `/report`.
+- **Follow-up:** if a future task adds a dedicated "home" screen or wants sync triggered from
+  app-shell mount (e.g. `AppLayout`) regardless of which screen the user lands on first, that would
+  touch files outside this task's scope — a natural follow-up task, not a deviation to fix here.
+
+### 2026-07-05 · T018 · implementer/sonnet · duplicated `sampleUnitIsGames` boundary in deltas.ts
+
+`src/lib/diagnosis/leaks.ts`'s private `sampleUnitIsGames(baseNum) => baseNum >= 5` helper decides
+whether a leak type's sample unit is events (1-4) or games (5-8) — needed by `deltas.ts` to compute
+a comparable per-game rate, but `leaks.ts` is not in this task's `## Files` and the helper isn't
+exported. Conservative choice: duplicated the same one-line rule locally in `deltas.ts` (documented
+with a comment pointing at the original) rather than editing `leaks.ts` to export it. Follow-up: if
+a future `leaks.ts` change ever moves the 1-4/5-8 boundary, `deltas.ts`'s copy must be updated too —
+whoever touches that boundary next should grep for `sampleUnitIsGames` and update both call sites,
+or take the opportunity to export the original and delete this duplicate.
+
+### 2026-07-05 · T018 · implementer/sonnet · same flaky-under-load pattern as T014, now in useSyncStatus.test.tsx
+
+`src/features/report/useSyncStatus.test.tsx`'s "syncs on mount and reflects the result" test
+occasionally fails (`lastSyncAt` still `undefined` after `waitFor`) when run together with sibling
+files in `src/features/report/` or the full suite, but passes 100% of 8/8 solo runs
+(`npx vitest run src/features/report/useSyncStatus.test.tsx`). Same signature as the T014 entry
+above — a `waitFor` margin issue under CPU contention from parallel test files/workers, not a logic
+bug (traced the hook's `init()` sequencing carefully; `getProfile` then strictly-awaited `runSync()`
+is correctly ordered, no race in the source). Tightened the assertion to `waitFor` on the actual
+value under test (`lastSyncAt` itself) rather than a proxy (`syncing === false`) as a small
+robustness improvement, but the underlying flake is environmental, not fixable from this task's
+scope. Not fixed further here — flagging so a future agent doesn't waste time assuming their change
+caused it.
