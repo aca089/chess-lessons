@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createDatabase, type ChessLeakDatabase } from '../db/schema'
-import { getDrillCards, upsertGames, putMoveEvals } from '../db'
+import { getDrillCards, putDrillCard, upsertGames, putMoveEvals } from '../db'
 import type { GameRecord, MoveEval } from '../db/types'
 import {
   MAX_USER_MOVES,
@@ -234,5 +234,59 @@ describe('generateDrillsForUser', () => {
     expect(second.cards).toHaveLength(1)
     const persistedAgain = await getDrillCards(db, USERNAME)
     expect(persistedAgain).toHaveLength(1)
+  })
+
+  it('preserves an existing card\'s srs state on regeneration instead of resetting it', async () => {
+    await upsertGames(db, [makeGame('g1')])
+    const evals: MoveEval[] = [
+      { gameId: 'g1', ply: 1, pass: 'deep', cp: 0, bestLine: [], depth: 18 },
+      { gameId: 'g1', ply: 2, pass: 'deep', cp: 0, bestLine: ['Nxd1'], depth: 18 },
+      { gameId: 'g1', ply: 3, pass: 'deep', cp: 900, bestLine: [], depth: 18 },
+    ]
+    await putMoveEvals(db, evals)
+
+    const first = await generateDrillsForUser(db, USERNAME, 12345)
+    expect(first.cards).toHaveLength(1)
+
+    // Simulate the user having reviewed the card: bump its srs state well
+    // past the freshly-generated default, as putDrillCard (T016's session
+    // finish path) would after a real review.
+    const reviewed = { ...first.cards[0]!, srs: { interval: 14, ease: 2.8, dueAt: 5_000_000, reps: 3 } }
+    await putDrillCard(db, reviewed)
+
+    // Regenerate (e.g. a poll tick or a revisit) — must not rewind srs.
+    const second = await generateDrillsForUser(db, USERNAME, 99999)
+    expect(second.cards).toHaveLength(1)
+    expect(second.cards[0]!.srs).toEqual(reviewed.srs)
+
+    const persisted = await getDrillCards(db, USERNAME)
+    expect(persisted).toHaveLength(1)
+    expect(persisted[0]!.srs).toEqual(reviewed.srs)
+  })
+})
+
+describe('generateDrills: underpromotion rejection', () => {
+  it('rejects a solution line whose key move is an underpromotion (auto-queen UI cannot enter it)', () => {
+    // A pawn promotion where underpromoting to a knight is strictly better
+    // (e.g. avoiding stalemate/skewer) than queening — engine bestLine would
+    // read '...=N' rather than '...=Q'.
+    const event = makeEvent({
+      fenBefore: '4k3/1P6/8/8/8/8/8/4K3 w - - 0 1',
+      bestLine: ['b8=N+'],
+      drop: 100,
+    })
+    const result = generateDrills([event], [deepEval('g1', 10, ['b8=N+'])], USERNAME)
+    expect(result.cards).toHaveLength(0)
+    expect(result.rejected.underpromotion).toBe(1)
+  })
+
+  it('accepts a solution line that promotes to a queen', () => {
+    const event = makeEvent({
+      fenBefore: '4k3/1P6/8/8/8/8/8/4K3 w - - 0 1',
+      bestLine: ['b8=Q+'],
+      drop: 100,
+    })
+    const result = generateDrills([event], [deepEval('g1', 10, ['b8=Q+'])], USERNAME)
+    expect(result.cards).toHaveLength(1)
   })
 })

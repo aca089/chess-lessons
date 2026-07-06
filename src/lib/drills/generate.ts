@@ -11,7 +11,7 @@ import type { ErrorEvent } from '../diagnosis/events'
 import type { ChessLeakDatabase } from '../db/schema'
 import type { DrillCard, MoveEval } from '../db/types'
 import { applyLine, buildGameLeakInputsForUser, materialSwing } from '../diagnosis'
-import { getGame, getMoveEvalsForGame, putDrillCards } from '../db'
+import { getDrillCards, getGame, getMoveEvalsForGame, putDrillCards } from '../db'
 
 /**
  * `ErrorEvent` (src/lib/diagnosis/events.ts) carries everything drill
@@ -50,6 +50,7 @@ export type RejectionReason =
   | 'not-plausibly-findable'
   | 'solution-too-long'
   | 'unparseable-position'
+  | 'underpromotion'
 
 export interface GenerateDrillsResult {
   cards: DrillCard[]
@@ -65,7 +66,21 @@ function emptyRejectionCounts(): Record<RejectionReason, number> {
     'not-plausibly-findable': 0,
     'solution-too-long': 0,
     'unparseable-position': 0,
+    underpromotion: 0,
   }
+}
+
+/**
+ * True if any move in the line is an underpromotion (SAN `=N`/`=R`/`=B`,
+ * anything but `=Q`). M2 review minor 6: the drill UI's move input
+ * auto-queens on promotion, so a solution line whose *correct* answer is an
+ * underpromotion could never be entered by the user — reject it outright
+ * (conservative: skip-and-count, not a silent line edit) rather than trim or
+ * substitute the promotion piece, which would make the card's solution no
+ * longer match what the engine actually found.
+ */
+function containsUnderpromotion(bestLine: string[]): boolean {
+  return bestLine.some((san) => /=[NRB]/.test(san))
 }
 
 /** Finds the deep-pass eval recorded for this event's (gameId, ply), if any. */
@@ -149,6 +164,7 @@ function classifyEvent(
   const deepEval = findDeepEval(event, evals)
   if (!deepEval) return { ok: false, reason: 'not-deep-pass' }
   if (event.bestLine.length === 0) return { ok: false, reason: 'no-best-line' }
+  if (containsUnderpromotion(event.bestLine)) return { ok: false, reason: 'underpromotion' }
   if (event.drop < MIN_WINP_GAP) return { ok: false, reason: 'winp-gap-too-small' }
   if (!isPlausiblyFindable(event)) return { ok: false, reason: 'not-plausibly-findable' }
   if (!withinSolutionLengthCap(event.bestLine)) return { ok: false, reason: 'solution-too-long' }
@@ -218,11 +234,19 @@ export function generateDrills(
  * game's opponent username and `endTime` (the `DrillSourceEvent` fields
  * `generateDrills` needs but `ErrorEvent` alone doesn't carry — see this
  * module's `DrillSourceEvent` doc comment), runs `generateDrills`, and
- * persists the resulting cards via `putDrillCards` (a `bulkPut`, so
- * regenerating is idempotent by `id` per the task's AC). Intended to run
- * after leak recompute for newly analyzed games, per the task's AC —
- * callers (e.g. the analysis pipeline or report screen, once wired) invoke
- * this the same way T013 invokes `computeLeaksForUser`.
+ * persists the resulting cards via `putDrillCards`. `putDrillCards` is a
+ * plain `bulkPut` (whole-row overwrite), so regenerating from scratch would
+ * otherwise reset a card's `srs` (interval/ease/dueAt/reps) back to the
+ * freshly-generated default every time this runs — clobbering real review
+ * history on every poll tick or revisit for cards that already exist (task's
+ * AC: "regeneration must not reset dueAt/interval/reps on cards that already
+ * exist"). Guarded here by loading the user's existing cards first and
+ * splicing each newly generated card's `id`-matched `srs` back onto it before
+ * persisting — the new card's own fields (fen/solutionLine/userMove/etc.) can
+ * still change if the underlying analysis was reprocessed, but its SRS
+ * progress never rewinds. Intended to run after leak recompute for newly
+ * analyzed games, per the task's AC — callers (report screen, drill screen)
+ * invoke this the same way T013 invokes `computeLeaksForUser`.
  */
 export async function generateDrillsForUser(
   db: ChessLeakDatabase,
@@ -247,6 +271,14 @@ export async function generateDrillsForUser(
   }
 
   const result = generateDrills(sourceEvents, evals, username, now)
-  await putDrillCards(db, result.cards)
-  return result
+
+  const existingCards = await getDrillCards(db, username)
+  const existingById = new Map(existingCards.map((c) => [c.id, c]))
+  const cardsToPersist = result.cards.map((card) => {
+    const existing = existingById.get(card.id)
+    return existing ? { ...card, srs: existing.srs } : card
+  })
+
+  await putDrillCards(db, cardsToPersist)
+  return { ...result, cards: cardsToPersist }
 }

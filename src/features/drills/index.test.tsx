@@ -1,10 +1,10 @@
-import 'fake-indexeddb/auto'
+﻿import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import DrillsScreen from './index'
-import { db, putDrillCards, upsertGames } from '../../lib/db'
-import type { DrillCard, GameRecord } from '../../lib/db/types'
+import { db, putDrillCards, putMoveEvals, setAnalysisStatus, upsertGames } from '../../lib/db'
+import type { DrillCard, GameRecord, MoveEval } from '../../lib/db/types'
 import { useAppStore } from '../../app/store'
 
 const USERNAME = 'alice'
@@ -65,8 +65,19 @@ function renderDrills() {
   )
 }
 
-/** react-chessboard squares aren't buttons/testids — they're divs keyed by `data-square`. */
-function clickSquare(container: HTMLElement, square: string) {
+/**
+ * react-chessboard squares aren't buttons/testids -- they're divs keyed by
+ * `data-square`. The board mounts its squares asynchronously (measures its
+ * container via ResizeObserver before rendering the grid), so "white to
+ * move" text can appear a tick before the squares do -- wait for the square
+ * rather than assuming it's already there the instant the caption renders.
+ */
+async function clickSquare(container: HTMLElement, square: string) {
+  await waitFor(() => {
+    if (!container.querySelector(`[data-square="${square}"]`)) {
+      throw new Error(`square ${square} not found`)
+    }
+  })
   const el = container.querySelector(`[data-square="${square}"]`)
   if (!el) throw new Error(`square ${square} not found`)
   fireEvent.click(el)
@@ -110,9 +121,9 @@ describe('DrillsScreen', () => {
     const { container } = renderDrills()
     await screen.findByText(/white to move/i)
 
-    // Click-to-move: select h1 (king), then h2 — the user's own losing move.
-    clickSquare(container, 'h1')
-    clickSquare(container, 'h2')
+    // Click-to-move: select h1 (king), then h2 -- the user's own losing move.
+    await clickSquare(container, 'h1')
+    await clickSquare(container, 'h2')
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/that's what you played/i)
   })
@@ -125,13 +136,13 @@ describe('DrillsScreen', () => {
     await screen.findByText(/white to move/i)
 
     // Wrong move: Kg2 (h1->g2) is legal but not the solution.
-    clickSquare(container, 'h1')
-    clickSquare(container, 'g2')
+    await clickSquare(container, 'h1')
+    await clickSquare(container, 'g2')
     expect(await screen.findByRole('alert')).toHaveTextContent(/not quite/i)
 
     // Correct move: Ra8#.
-    clickSquare(container, 'a1')
-    clickSquare(container, 'a8')
+    await clickSquare(container, 'a1')
+    await clickSquare(container, 'a8')
 
     await waitFor(() => expect(screen.getByText(/session complete/i)).toBeInTheDocument())
     expect(screen.getByText(/solved cleanly/i)).toBeInTheDocument()
@@ -147,8 +158,8 @@ describe('DrillsScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: /hint/i }))
     expect(await screen.findByTestId('grade-preview')).toHaveTextContent(/solved with a hint/i)
 
-    clickSquare(container, 'a1')
-    clickSquare(container, 'a8')
+    await clickSquare(container, 'a1')
+    await clickSquare(container, 'a8')
 
     await waitFor(() => expect(screen.getByText(/session complete/i)).toBeInTheDocument())
     expect(screen.getByText(/solved with a hint/i)).toBeInTheDocument()
@@ -177,9 +188,47 @@ describe('DrillsScreen', () => {
     const { container } = renderDrills()
     await screen.findByText('1 of 2')
 
-    clickSquare(container, 'a1')
-    clickSquare(container, 'a8')
+    await clickSquare(container, 'a1')
+    await clickSquare(container, 'a8')
 
     await waitFor(() => expect(screen.getByText('2 of 2')).toBeInTheDocument())
+  })
+
+  it('T030: a user who never visits /report still gets cards on /drills, from analyzed games alone', async () => {
+    // Same hand-verified hanging-piece fixture as src/lib/drills/generate.test.ts:
+    // black misses Nxd1 (wins white's undefended queen) and plays the quiet Kf8 instead.
+    const fenBeforeBlunder = '4k3/8/8/8/8/8/1n6/3QK3 b - - 0 1'
+    const fenAfterBlunder = '5k2/8/8/8/8/8/1n6/3QK3 w - - 1 2'
+    const game: GameRecord = {
+      id: 'blunder',
+      url: 'https://chess.com/game/blunder',
+      timeClass: 'rapid',
+      timeControl: '600',
+      rated: true,
+      eco: 'C20',
+      endTime: 1_700_000_000,
+      white: { username: 'bob', rating: 1180, result: 'win' },
+      black: { username: USERNAME, rating: 1200, result: 'checkmated' },
+      termination: 'bob won by checkmate',
+      moves: [
+        { san: 'e4', fenAfter: fenBeforeBlunder, clockSecs: 595 },
+        { san: 'Kf8', fenAfter: fenAfterBlunder, clockSecs: 585 },
+      ],
+    }
+    const evals: MoveEval[] = [
+      { gameId: 'blunder', ply: 1, pass: 'deep', cp: 0, bestLine: [], depth: 18 },
+      { gameId: 'blunder', ply: 2, pass: 'deep', cp: 0, bestLine: ['Nxd1'], depth: 18 },
+      { gameId: 'blunder', ply: 3, pass: 'deep', cp: 900, bestLine: [], depth: 18 },
+    ]
+
+    await upsertGames(db, [game])
+    await putMoveEvals(db, evals)
+    await setAnalysisStatus(db, 'blunder', 'done')
+    // Deliberately no putDrillCards call and no report-screen render: /drills
+    // is this user's very first visit after analysis.
+
+    renderDrills()
+
+    expect(await screen.findByText(/black to move/i)).toBeInTheDocument()
   })
 })

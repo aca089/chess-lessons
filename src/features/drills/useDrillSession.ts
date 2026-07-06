@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ChessLeakDatabase } from '../../lib/db/schema'
 import { getDrillCards, getGame, putDrillCard } from '../../lib/db'
 import type { DrillCard } from '../../lib/db/types'
+import { generateDrillsForUser } from '../../lib/drills/generate'
 import { getDailyQueue, gradeSession, startCardSession, type CardSessionState, type DrillGrade } from './session'
 
 export interface DrillProvenance {
@@ -117,6 +118,23 @@ export function useDrillSession(
     let disposed = false
 
     async function load() {
+      // A user who goes straight to /drills without ever visiting /report
+      // must still get cards (this task's AC) — /report's useReport hook
+      // triggers generation after leak recompute, but that's not guaranteed
+      // to have run yet for this session. Best-effort: generation failure
+      // (e.g. no analyzed games yet) shouldn't block showing whatever cards
+      // already exist. `now` (this hook's own stable clock) is passed
+      // through explicitly so a freshly generated card's `dueAt` lines up
+      // with the same clock `getDailyQueue` filters by below — using
+      // `Date.now()` internally here would stamp `dueAt` a tick *after* the
+      // `now` already captured at mount, making a brand-new card look "not
+      // yet due" and silently disappear from its own first queue.
+      try {
+        await generateDrillsForUser(db, username as string, now)
+      } catch {
+        // best-effort, see comment above
+      }
+      if (disposed) return
       const allCards = await getDrillCards(db, username as string)
       const queue = getDailyQueue(allCards, now, { cap })
       if (disposed) return

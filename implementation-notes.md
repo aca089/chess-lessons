@@ -287,3 +287,44 @@ value under test (`lastSyncAt` itself) rather than a proxy (`syncing === false`)
 robustness improvement, but the underlying flake is environmental, not fixable from this task's
 scope. Not fixed further here — flagging so a future agent doesn't waste time assuming their change
 caused it.
+
+### 2026-07-06 · T030 · implementer/sonnet
+
+- **Expected:** the task's Context offered three trigger-site options (a combined `src/lib`
+  function, `useReport`-only, or pipeline-completion) and left the pick to the implementer,
+  flagging that if only `/report` triggers generation, `/drills`-only visitors need their own
+  trigger too.
+- **Found:** wiring `generateDrillsForUser` into both `useReport` (after `computeLeaksForUser`)
+  and `useDrillSession` (on load) exposed two real, pre-existing-adjacent bugs, not just design
+  choices: (1) `src/lib/drills/generate.ts`'s `generateDrillsForUser` used a plain `bulkPut`
+  (whole-row overwrite), so any regeneration reset `srs` back to the fresh-card default —
+  directly contradicts this task's own AC ("regeneration must not reset dueAt/interval/reps");
+  (2) adding an extra awaited DB round-trip before `useDrillSession`'s `load()` shifted render
+  timing enough to expose a genuine race in `src/features/drills/index.test.tsx`'s `clickSquare`
+  helper — react-chessboard's squares mount one tick after the "white to move" caption text does
+  (it measures its container via ResizeObserver before rendering the grid), so a click issued the
+  instant the caption appears can hit a still-empty board; this reproduced deterministically (not
+  flaky) once `useDrillSession`'s effect was slower. (3) A genuine logic bug found while writing
+  the new /drills-only end-to-end test: `useDrillSession` captures a stable `now` once at mount
+  for its `dueAt <= now` queue filter, but calling `generateDrillsForUser(db, username)` without
+  passing that `now` through let the freshly-created card's `dueAt` be stamped via the generator's
+  own internal `Date.now()`, called strictly after the effect's `now` was captured — so a
+  brand-new card's `dueAt` could land a few ms *after* the queue's filter clock and silently
+  vanish from its own first queue.
+- **Did:** (1) `generateDrillsForUser` now loads existing cards first and splices each
+  regenerated card's `id`-matched `srs` back onto it before persisting — only genuinely new cards
+  get the fresh default `srs`. (2) made `clickSquare` in `index.test.tsx` `waitFor` the square to
+  exist before clicking, rather than assuming it's already mounted — the conservative fix (matches
+  documented board behavior, doesn't touch app code) since the race was in the test helper, not
+  the component under test. (3) threaded `useDrillSession`'s own `now` through to
+  `generateDrillsForUser(db, username, now)` so a fresh card's `dueAt` and the queue filter always
+  agree on "now". Also added a taxonomy-adjacent rejection: solution lines containing an
+  underpromotion (SAN `=N`/`=R`/`=B`) are now rejected outright (`RejectionReason: 'underpromotion'`)
+  per M2 review minor 6, since the drill UI's move input auto-queens and could never enter the
+  correct answer otherwise — skip-and-count, not a silent line edit, per the deviation rule. None
+  of these touch an accepted ADR or a taxonomy threshold (the underpromotion gate is a UI-capability
+  constraint, not a new diagnosis number), so no ADR was needed.
+- **Follow-up:** none expected. If a future task revisits `useDrillSession`'s `now` handling (e.g.
+  T031's SM-2 wiring), keep passing the same captured `now` into any DB write that stamps a
+  `dueAt`/time-based field the queue itself filters by in the same render pass, or the same class
+  of "written a tick late" bug will reappear.

@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { RankedLeaks } from '../../lib/diagnosis/rank'
 import { computeLeaksForUser } from '../../lib/diagnosis/wire'
+import { generateDrillsForUser } from '../../lib/drills/generate'
 import { countGames, getAllGameIds, getGame, getGameIdsByStatus, getProfile, type ChessLeakDatabase } from '../../lib/db'
 
 /** Report unlocks once this many games have a finished (deep) analysis pass (docs/PRODUCT.md screen 2/3). */
@@ -94,6 +95,18 @@ export function useReport(db: ChessLeakDatabase, username: string | null): Repor
       let leaks: RankedLeaks | undefined
       if (hasEnoughData) {
         leaks = await computeLeaksForUser(db, username as string, basis.rating ?? 0)
+        // Drill generation is the natural next step after leak recompute
+        // (T015's "generation runs after leak recompute" AC, T030's wiring
+        // task) — same seam, run right after leaks so /drills has cards for
+        // any user who visits /report. Swallow errors here (see catch below);
+        // a drill-generation failure shouldn't blank the report.
+        try {
+          await generateDrillsForUser(db, username as string)
+        } catch {
+          // Conservative: drill generation is best-effort here; the drills
+          // screen has its own trigger (useDrillSession) as a fallback for
+          // users who skip /report entirely.
+        }
       }
       if (disposed) return
 
