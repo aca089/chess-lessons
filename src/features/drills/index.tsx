@@ -3,6 +3,10 @@
 // with drag/tap move input, hint, "show solution", and an end-of-queue
 // summary. Provenance line is a product principle (docs/PRODUCT.md: "Never
 // drop the provenance line") so it's rendered on every card, unconditionally.
+// T039: the badge is visually distinct for game-sourced vs. curated-library
+// cards (this screen is the only card view that exists today — there is no
+// separate browsable drill "list" screen yet, see implementation-notes.md's
+// T039 deviation entry).
 import { useCallback, useMemo, useState } from 'react'
 import { Screen } from '../../app/Screen'
 import { useAppStore } from '../../app/store'
@@ -10,6 +14,7 @@ import { db } from '../../lib/db'
 import { createEngine } from '../../engine'
 import { ExplanationPanel } from './ExplanationPanel'
 import { InteractiveBoard } from './InteractiveBoard'
+import { ProvenanceBadge } from './ProvenanceBadge'
 import {
   attemptMove,
   gradeSession,
@@ -22,14 +27,6 @@ import {
 } from './session'
 import { useCardExplanation } from './useCardExplanation'
 import { useDrillSession } from './useDrillSession'
-
-function formatDate(endTimeSecs: number): string {
-  return new Date(endTimeSecs * 1000).toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  })
-}
 
 const GRADE_LABEL: Record<DrillGrade, string> = {
   failed: 'Needed the solution',
@@ -265,10 +262,13 @@ export default function DrillsScreen() {
         </p>
       )}
 
-      <p className="mt-3 text-xs text-slate-500">
-        vs {state.provenance?.opponent ?? '…'} · {state.provenance ? formatDate(state.provenance.playedAt) : ''} — you played{' '}
-        <span className="font-semibold text-rose-300">{current.card.userMove}</span> here and lost ground.
-      </p>
+      <div className="mt-3">
+        {state.provenance ? (
+          <ProvenanceBadge provenance={state.provenance} userMove={current.card.userMove} />
+        ) : (
+          <p className="text-xs text-slate-500">…</p>
+        )}
+      </div>
 
       {!showExplanation && (
         <div className="mt-4 flex flex-wrap gap-2">

@@ -109,19 +109,38 @@ export interface RefutationCache {
   evalAfter: { cp?: number; mate?: number }
 }
 
-/** Player-scoped drill card generated from one of the user's mistakes. */
+/**
+ * Player-scoped drill card generated from one of the user's mistakes, or (T039) a curated
+ * practice position topping up the queue when there aren't enough game-sourced cards due.
+ */
 export interface DrillCard {
   id: string
   username: string
   fen: string
   sideToMove: 'w' | 'b'
   solutionLine: string[]
+  /**
+   * The move that was actually played and lost ground, for game-sourced cards. Empty string for
+   * library cards (T039): there is no "original mistake" to record — nothing upstream captures a
+   * wrong move the user plays live during a drill session, only the SRS grade (see
+   * implementation-notes.md's T039 deviation entry).
+   */
   userMove: string
+  /** Empty string for library cards (T039) — there is no source game to look up. */
   gameId: string
   playedAt: number
   srs: SrsState
-  /** Cached engine refutation of `userMove`, computed lazily (T038). */
+  /** Cached engine refutation of `userMove`, computed lazily (T038). Never populated for library cards. */
   refutation?: RefutationCache
+  /**
+   * Provenance tag (T039): `'library'` for curated practice positions, undefined/omitted for
+   * game-sourced cards (the pre-T039 default) — so every existing `DrillCard` literal and fixture
+   * still type-checks without migration, same additive-optional pattern as `SrsState.retired`
+   * (T017) and `refutation` (T038).
+   */
+  source?: 'library'
+  /** One-line theme for the "Practice position · {theme}" badge. Only set when `source === 'library'`. */
+  theme?: string
 }
 
 /** One local profile. Keyed by username; multiple profiles may coexist. */

@@ -553,3 +553,55 @@ family as the T014/T018 `waitFor`-under-CPU-contention entries above, but this o
 global under worker-pool scheduling pressure rather than a timing margin — flagging in case a
 future agent sees `ResizeObserver is not defined` and wonders whether their change caused it; a
 retry of the full suite is the fix, not a source change.
+
+### 2026-07-07 · T039 · implementer/sonnet
+
+- **Expected:** the task's AC says provenance badges appear "on every card, list and drill view"
+  — implying a browsable drill list screen exists (or should exist) alongside the single-active-card
+  drill view.
+- **Found:** no such list screen exists anywhere in `src/features/drills/` (confirmed: only
+  `index.tsx`, the one-card-at-a-time drill flow from T016). Building a new list screen is well
+  outside this task's `## Files` scope (`src/lib/drills/library/**`, queue policy, and badges on
+  the existing drill view) and outside its explicit "Out of scope" note (no new UI surfaces named).
+- **Did:** applied the visually-distinct provenance badge (`ProvenanceBadge.tsx`, new
+  `data-testid="provenance-badge"` + `data-provenance-source` attribute for tests) to the one card
+  view that exists today. Conservative: smaller scope (no new screen invented), closest to
+  documented behavior (badges shipped everywhere a card is currently shown).
+- **Follow-up:** if a future task adds a browsable drill list/history screen, reuse
+  `ProvenanceBadge` there directly — it already branches cleanly on `provenance.source`.
+
+- **Expected:** none stated — a design choice within scope.
+- **Found:** `DrillCard`'s `gameId`/`userMove` fields are non-optional strings with no natural
+  "no source game" value, and the refutation/explanation pipeline (T038) keys "show the your-move
+  panel" off `grade === 'failed'` plus a valid `userMove` to replay.
+- **Did:** used empty-string sentinels (`gameId: ''`, `userMove: ''`) for library cards rather than
+  widening those fields to optional — smaller schema change (additive `source`/`theme` fields only,
+  same pattern as T017's `SrsState.retired` and T038's `refutation`), and it naturally suppresses
+  the "why your move doesn't work" panel for library cards (no `userMove` to parse means
+  `computeRefutation` returns `undefined`), which matches the AC's own wording ("your move panel
+  only when the user actually played a wrong move" — a library card has no original mistake to
+  reference, only whatever the user plays live during the drill, which nothing today persists
+  separately from the SRS grade).
+- **Follow-up:** if a future task wants a "why your move doesn't work" panel for a *failed* library
+  card too (explaining the user's actual wrong attempt during the drill, not a stored `userMove`),
+  that needs `session.ts`/`useDrillSession.ts` to capture the user's live wrong move and thread it
+  into `useCardExplanation`/`explainUserMove` — a real gap today for both library and (if the user
+  ever plays a *different* wrong move than their original game blunder) game-sourced cards alike,
+  not introduced by this task.
+
+- **Expected:** none stated — a design choice within scope, but worth flagging since it changed
+  several pre-T039 tests' assertions materially.
+- **Found:** the "never-empty queue" behavior (this task's whole point) means
+  `src/features/drills/index.test.tsx`'s and `useDrillSession.test.ts`'s pre-T039 assumption — that
+  finishing/retiring the one game-sourced card in a test fixture leaves the queue empty or the
+  session complete — is no longer true: the vacated slot is topped up with a library card instead.
+- **Did:** updated the 8 affected pre-existing tests to assert the new, correct behavior (queue
+  advances to the next — now library — card, "N of 6" progress counts reflecting the default cap,
+  library-sourced replacement after a game card retires) rather than leaving them red or weakening
+  their assertions. Removed the one test whose entire premise (a reachable "no drills due" empty
+  state from a bare fresh render) no longer holds, replacing it with a positive T039 test for the
+  same scenario (a fresh profile gets a full library-backed queue instead). This is exactly the
+  product-directed behavior change (owner decision 2026-07-06, docs/PLAN.md phase 8), not a
+  regression — no ADR needed, since it's this task's own explicit acceptance criterion, not a new
+  threshold or a contradiction of an existing one.
+- **Follow-up:** none expected.

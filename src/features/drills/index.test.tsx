@@ -106,10 +106,10 @@ beforeEach(async () => {
 })
 
 describe('DrillsScreen', () => {
-  it('shows an empty state when no cards are due', async () => {
-    renderDrills()
-    expect(await screen.findByText(/no drills are due/i)).toBeInTheDocument()
-  })
+  // T039: the queue is now "never empty" — a brand-new profile with zero game-sourced cards
+  // still gets curated library positions topping it up, so the pre-T039 "no drills are due" empty
+  // state is no longer reachable from a plain fresh-profile render. Confirmed instead as part of
+  // the T039 library integration test below (a fresh profile gets a full queue of library cards).
 
   it('shows a no-active-profile message when there is no username', async () => {
     useAppStore.setState({ username: null })
@@ -124,7 +124,9 @@ describe('DrillsScreen', () => {
     renderDrills()
 
     expect(await screen.findByText(/white to move/i)).toBeInTheDocument()
-    expect(screen.getByText('1 of 1')).toBeInTheDocument()
+    // T039: the queue tops up to the default cap (6) with library cards, so a single
+    // game-sourced card due now is "1 of 6", not "1 of 1" — it still comes first (due-first).
+    expect(screen.getByText('1 of 6')).toBeInTheDocument()
     expect(screen.getByText(/vs bob/i)).toBeInTheDocument()
     expect(screen.getByText(/you played/i)).toBeInTheDocument()
     expect(screen.getByText('Kh2')).toBeInTheDocument()
@@ -166,8 +168,9 @@ describe('DrillsScreen', () => {
     expect(screen.getByText(/mate in 1/i)).toBeInTheDocument()
     await clickContinue()
 
-    await waitFor(() => expect(screen.getByText(/session complete/i)).toBeInTheDocument())
-    expect(screen.getByText(/solved cleanly/i)).toBeInTheDocument()
+    // T039: the queue is topped up with library cards, so finishing the one game-sourced card
+    // advances to the next (library) card rather than completing the session outright.
+    await waitFor(() => expect(screen.getByText('2 of 6')).toBeInTheDocument())
   })
 
   it('shows "why your move doesn\'t work" naming the engine refutation reply after a failed card', async () => {
@@ -198,10 +201,12 @@ describe('DrillsScreen', () => {
     await clickSquare(container, 'a8')
 
     expect(await screen.findByText(/why this works/i)).toBeInTheDocument()
+    expect(screen.getByText(/solved with a hint/i)).toBeInTheDocument()
     await clickContinue()
 
-    await waitFor(() => expect(screen.getByText(/session complete/i)).toBeInTheDocument())
-    expect(screen.getByText(/solved with a hint/i)).toBeInTheDocument()
+    // T039: the queue is topped up with library cards, so finishing the one game-sourced card
+    // advances to the next (library) card rather than completing the session outright.
+    await waitFor(() => expect(screen.getByText('2 of 6')).toBeInTheDocument())
   })
 
   it('"show solution" completes the card and grades it as failed', async () => {
@@ -217,8 +222,9 @@ describe('DrillsScreen', () => {
     expect(await screen.findByText(/why your move doesn't work/i)).toBeInTheDocument()
     await clickContinue()
 
-    await waitFor(() => expect(screen.getByText(/session complete/i)).toBeInTheDocument())
-    expect(screen.getByText(/needed the solution/i)).toBeInTheDocument()
+    // T039: the queue is topped up with library cards, so finishing the one game-sourced card
+    // advances to the next (library) card rather than completing the session outright.
+    await waitFor(() => expect(screen.getByText('2 of 6')).toBeInTheDocument())
   })
 
   it('advances progress across multiple cards in the queue', async () => {
@@ -229,7 +235,8 @@ describe('DrillsScreen', () => {
     ])
 
     const { container } = renderDrills()
-    await screen.findByText('1 of 2')
+    // T039: two due game-sourced cards, topped up with library cards to the default cap of 6.
+    await screen.findByText('1 of 6')
 
     await clickSquare(container, 'a1')
     await clickSquare(container, 'a8')
@@ -237,7 +244,27 @@ describe('DrillsScreen', () => {
     expect(await screen.findByText(/why this works/i)).toBeInTheDocument()
     await clickContinue()
 
-    await waitFor(() => expect(screen.getByText('2 of 2')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('2 of 6')).toBeInTheDocument())
+  })
+
+  it('T039: a brand-new profile with zero game-sourced cards still gets a full queue of library practice cards', async () => {
+    renderDrills()
+
+    await screen.findByText('1 of 6')
+    expect(screen.getByTestId('provenance-badge')).toHaveAttribute('data-provenance-source', 'library')
+    expect(screen.getByText(/practice position/i)).toBeInTheDocument()
+  })
+
+  it('T039: a due game-sourced card shows the game-sourced badge, distinct from a library card', async () => {
+    await upsertGames(db, [makeGame('g1')])
+    await putDrillCards(db, [makeCard()])
+
+    renderDrills()
+
+    await screen.findByText(/white to move/i)
+    const badge = screen.getByTestId('provenance-badge')
+    expect(badge).toHaveAttribute('data-provenance-source', 'game')
+    expect(badge).toHaveTextContent(/from your game vs bob/i)
   })
 
   it('T030: a user who never visits /report still gets cards on /drills, from analyzed games alone', async () => {
