@@ -9,6 +9,7 @@
 import { NavLink, Outlet } from 'react-router-dom'
 import { db } from '../lib/db'
 import { ProfileMenu } from './ProfileMenu'
+import { SyncControl } from './SyncControl'
 import { useActiveProfile } from './useActiveProfile'
 import { useHydrateActiveUsername } from './useHydrateActiveUsername'
 
@@ -43,15 +44,19 @@ export function AppLayout() {
             </NavLink>
           ))}
         </nav>
-        <div className="mt-auto pt-4">
+        <div className="mt-auto flex flex-col gap-2 pt-4">
+          {username && <SyncControl username={username} variant="block" />}
           {username && <ProfileMenu username={username} rating={rating} variant="block" />}
         </div>
       </aside>
 
-      {/* Mobile: slim top bar with app name + profile chip. */}
-      <header className="flex items-center justify-between border-b border-slate-800 px-4 py-2 md:hidden">
+      {/* Mobile: slim top bar with app name + sync icon + profile chip. */}
+      <header className="flex items-center justify-between gap-2 border-b border-slate-800 px-4 py-2 md:hidden">
         <span className="text-lg font-semibold text-emerald-400">Chess X-Ray</span>
-        {username && <ProfileMenu username={username} rating={rating} variant="chip" />}
+        <div className="flex items-center gap-1">
+          {username && <SyncControl username={username} variant="icon" />}
+          {username && <ProfileMenu username={username} rating={rating} variant="chip" />}
+        </div>
       </header>
 
       <main className="flex-1 pt-4 md:pt-6">
