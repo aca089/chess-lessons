@@ -95,6 +95,20 @@ export interface SrsState {
   retired?: boolean
 }
 
+/**
+ * Cached refutation of the user's original move, computed once on demand by
+ * the engine (T038: `Engine.evaluate` on the position after `userMove`) and
+ * persisted here so repeat visits to the same card don't re-run the engine.
+ * Optional/undefined means "not yet computed" — existing cards (and every
+ * fixture predating T038) remain valid without a migration, same pattern as
+ * `SrsState.retired` (T017).
+ */
+export interface RefutationCache {
+  line: string[]
+  /** Position eval once the refutation line is fully played out (side to move in that final position). */
+  evalAfter: { cp?: number; mate?: number }
+}
+
 /** Player-scoped drill card generated from one of the user's mistakes. */
 export interface DrillCard {
   id: string
@@ -106,6 +120,8 @@ export interface DrillCard {
   gameId: string
   playedAt: number
   srs: SrsState
+  /** Cached engine refutation of `userMove`, computed lazily (T038). */
+  refutation?: RefutationCache
 }
 
 /** One local profile. Keyed by username; multiple profiles may coexist. */

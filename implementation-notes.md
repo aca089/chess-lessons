@@ -455,6 +455,58 @@ more pipeline unit tests, prefer real chess.js-produced FENs over placeholder st
 terminal (checkmate/stalemate) position could plausibly occur in the scenario under test — that is
 exactly the gap that hid both this bug and T034's original one.
 
+### 2026-07-07 · T038 · implementer/sonnet
+
+- **Expected:** the task's Context says "cache it on the drill card" for the on-demand refutation,
+  implying a schema change, but this task's `## Files` list (`src/lib/drills/explain.ts` + tests,
+  `src/features/drills/**`, minor engine reuse) doesn't include `src/lib/db/**`, which owns
+  `DrillCard`'s shape.
+- **Found:** without a persisted field, every re-visit to a failed card would re-run the engine
+  search for the same refutation, contradicting the task's own "computed once" intent; the field is
+  additive and no other in-progress task claims `src/lib/db/types.ts` at time of writing.
+- **Did:** added one optional field, `refutation?: RefutationCache` (`{ line: string[], evalAfter:
+  { cp?, mate? } }`), to `DrillCard` in `src/lib/db/types.ts` — same precedent as T017's `SrsState.retired`
+  addition (smallest possible change, additive/optional so every existing `DrillCard` literal and
+  fixture still type-checks without migration). No accessor functions needed changing since
+  `putDrillCard`/`getDrillCards` already operate on the whole `DrillCard` object generically.
+- **Follow-up:** none expected. T039 (practice-drill-library) reuses this module per its own Context
+  note; if it needs additional cached engine data on a card, follow the same additive-optional-field
+  pattern.
+
+- **Expected:** none — this one is a UX/behavior choice within scope, not a spec ambiguity, but
+  worth flagging since it changes existing, already-tested behavior.
+- **Found:** the AC requires the drill UI to show "Why this works" (and, on failure, "Why your move
+  doesn't work") after solving/revealing a card, with the lines steppable — but the existing flow
+  (T016/T030/T031) auto-advanced to the next card (or the session summary) the instant a card was
+  solved/revealed, via `finishCurrentCard()` called synchronously inside the move handler. Showing
+  an explanation panel needs the finished card to stay on screen.
+- **Did:** changed the completion flow to pause on an explanation screen (best-line explanation,
+  plus the refutation explanation if the card was failed) with an explicit "Continue" button that
+  then calls `finishCurrentCard()`. Updated all five affected tests in
+  `src/features/drills/index.test.tsx` to click "Continue" after solving/revealing before asserting
+  session-complete/progress-advance, and added a `vi.mock('../../engine', ...)` (same pattern as
+  `src/features/analyze/index.test.tsx`) so these UI tests never boot a real Stockfish worker. This
+  is the conservative reading of the AC's explicit UI requirement — the alternative (an auto-dismissing
+  toast) would risk the user never actually reading the explanation, defeating "Teach, don't just
+  grade".
+- **Follow-up:** none expected. If T039 (practice-drill-library) reuses the drill screen's card flow,
+  it should keep the same "pause for explanation, Continue to advance" gate rather than reverting to
+  auto-advance.
+
+- **Expected:** the AC's `explainBest` bullet lists "escapes/saves" as one of the things the function
+  should be able to name specifically.
+- **Found:** no existing signal distinguishes "this move saves an already-losing position" from
+  "this move keeps improving an already-winning one" — `src/lib/drills/generate.ts`'s own
+  `wasLosingBeforeMiss()` (T015) is hardcoded `false` today because no caller-supplied pre-miss winP
+  is threaded through `ErrorEvent`, and that's outside this task's `## Files` scope to fix.
+- **Did:** left "escapes/saves" folded into the honesty-rule fallback ("keeps or improves your
+  advantage here, even though the exact tactic is hard to name simply") rather than inventing a
+  distinct "saves the game" branch with no real signal behind it — the conservative reading of the
+  honesty rule itself ("never emit a wrong specific claim").
+- **Follow-up:** if a future task threads pre-miss winP through `ErrorEvent`/`DrillCard` (unblocking
+  T015's own `wasLosingBeforeMiss` follow-up), `explainBest` should gain a dedicated "this move saves
+  a losing position" branch that checks the same signal.
+
 ### 2026-07-06 · T034 · implementer/sonnet
 
 - **Expected:** the task's `## Files` list names `src/features/analyze/**`, `src/engine/pipeline.ts`,
