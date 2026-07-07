@@ -66,6 +66,12 @@ function directionFor(percentChange: number): LeakDelta['direction'] {
  * applies to deltas exactly as it does to the report itself. Leak types
  * present in only one window (e.g. a brand-new opening family) are skipped
  * rather than reported with a fabricated 0 baseline.
+ *
+ * NOTE (T037): this gate stays at `minSample` (the taxonomy's "full confidence at" column) even
+ * though the report itself now surfaces leaks at the lower 2-sample `REPORTING_FLOOR`
+ * (`rank.ts`/`leaks.ts`). This divergence is deliberate and spec-mandated — the taxonomy's
+ * "Reporting floor" paragraph and "Confidence" section both say a claim that a leak *changed*
+ * needs more data than a claim it *exists*. Do not "unify" this with `REPORTING_FLOOR`.
  */
 export function computeDeltas(games: GameLeakInput[], windowSize = 30): LeakDelta[] {
   const newestFirst = [...games].sort((a, b) => b.endTime - a.endTime)

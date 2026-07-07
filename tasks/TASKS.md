@@ -40,7 +40,7 @@ Keep in sync with task-file frontmatter. Statuses: `todo` · `in-progress` · `b
 | [T034](T034-analysis-stall-fix.md) | Bug: analysis never progresses in browser (critical) | 7 | done | implementer/sonnet/2026-07-06 | — |
 | [T035](T035-navigation-redesign.md) | Navigation redesign — sidebar, no Start tab, profile switcher | 7 | done | implementer/sonnet/2026-07-06 | — |
 | [T036](T036-rebrand.md) | Rename the app to Chess X-Ray | 7 | done | implementer/sonnet/2026-07-06 | T035 |
-| [T037](T037-show-all-leaks-early-signals.md) | Report all detected leaks with early-signal floor of 2 | 8 | todo | | — |
+| [T037](T037-show-all-leaks-early-signals.md) | Report all detected leaks with early-signal floor of 2 | 8 | done | implementer/sonnet/2026-07-07 | — |
 | [T038](T038-drill-explanations.md) | Drill explanations — why best works, why yours fails | 8 | todo | | — |
 | [T039](T039-practice-drill-library.md) | Practice drill library — never-empty queue, provenance badges | 8 | todo | | T038 |
 | [T040](T040-data-management.md) | Clear data and start afresh — profile deletion and full reset | 8 | done | implementer/sonnet/2026-07-07 | — |

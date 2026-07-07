@@ -51,6 +51,11 @@ function rateFor(candidate: LeakCandidate, gamesInBucket: number): number {
  * make thin early history invisible; `MIN_TREND_BUCKETS` / `trendDirection` below gate the overall
  * series on "enough buckets exist", the same "evidence or silence" spirit as `computeDeltas`
  * applied at the series level instead of per-point).
+ *
+ * NOTE (T037): `MIN_TREND_BUCKETS` and the per-bucket rate math are intentionally unrelated to
+ * `REPORTING_FLOOR` (the report's new 2-sample floor, `rank.ts`/`leaks.ts`) — a trend claims a
+ * leak is *changing over time*, which needs a longer, stabler baseline than a claim the leak
+ * merely exists. Do not lower these thresholds to match the reporting floor.
  */
 export function computeTrend(games: GameLeakInput[], leakType: LeakType, bucketSize = 10): TrendBucket[] {
   if (bucketSize <= 0) return []

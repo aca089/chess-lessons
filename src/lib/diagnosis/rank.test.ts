@@ -209,6 +209,41 @@ describe('computeLeaks', () => {
     expect(fastMove?.meetsMinSample).toBe(true)
   })
 
+  it('reports a leak at exactly the 2-sample reporting floor, flagged as an early signal', () => {
+    const games = Array.from({ length: 2 }, (_, i) =>
+      makeGame({
+        gameId: `g${i}`,
+        errors: makeErrors({
+          gameId: `g${i}`,
+          events: [makeEvent({ gameId: `g${i}`, grade: 'blunder', timeSpent: 2, clockBefore: 400 })],
+        }),
+      }),
+    )
+    const { ranked, collecting } = computeLeaks(games, 1500)
+    const fastMove = ranked.find((l) => l.leakType === 'fast-move-blunders')
+    expect(fastMove).toBeDefined()
+    expect(collecting.find((l) => l.leakType === 'fast-move-blunders')).toBeUndefined()
+    expect(fastMove?.meetsReportingFloor).toBe(true)
+    expect(fastMove?.meetsMinSample).toBe(false) // MIN_SAMPLE for leak #1 is 5, so still below full confidence
+    expect(fastMove?.earlySignal).toBe(true)
+    expect(fastMove?.sampleUnit).toBe('events')
+  })
+
+  it('puts a single-sample (below-floor) detection only in collecting, not ranked', () => {
+    const game = makeGame({
+      errors: makeErrors({
+        events: [makeEvent({ grade: 'blunder', timeSpent: 2, clockBefore: 400 })],
+      }),
+    })
+    const { ranked, collecting } = computeLeaks([game], 1500)
+    const rankedFastMove = ranked.find((l) => l.leakType === 'fast-move-blunders')
+    const collectingFastMove = collecting.find((l) => l.leakType === 'fast-move-blunders')
+    expect(rankedFastMove).toBeUndefined()
+    expect(collectingFastMove).toBeDefined()
+    expect(collectingFastMove?.meetsReportingFloor).toBe(false)
+    expect(collectingFastMove?.earlySignal).toBe(false)
+  })
+
   it('is deterministic: same input produces the same ranked/collecting output', () => {
     const games = Array.from({ length: 5 }, (_, i) =>
       makeGame({

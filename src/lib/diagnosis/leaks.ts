@@ -47,8 +47,13 @@ export function baseLeakNumber(leakType: LeakType): number {
  * Whether a leak type's min-sample gate (docs/reference/diagnosis-taxonomy.md) counts events
  * or games affected. Leaks 5, 6, 7 gate on games; leak 8 gates on game-pairs (also `gamesAffected`
  * here, one row per tilted game); leaks 1-4 gate on raw event count.
+ *
+ * Exported (as of T037) so callers outside this module (e.g. `rank.ts`'s early-signal label) can
+ * ask "events or games?" without re-deriving/duplicating the `>= 5` boundary — `deltas.ts` and
+ * `trends.ts` still keep their own historical copies (see implementation-notes.md's T018 deviation
+ * entry); this export doesn't retroactively change those.
  */
-function sampleUnitIsGames(baseNum: number): boolean {
+export function sampleUnitIsGames(baseNum: number): boolean {
   return baseNum >= 5
 }
 
@@ -63,6 +68,19 @@ export const MIN_SAMPLE: Record<number, number> = {
   7: 4,
   8: 8,
 }
+
+/**
+ * Reporting floor (owner revision 2026-07-06, docs/reference/diagnosis-taxonomy.md's "Reporting
+ * floor" paragraph): 2 of a leak's sample unit is enough for the leak to appear in the ranked
+ * report at all (labeled "early signal" below `MIN_SAMPLE`). This is a *separate*, lower gate
+ * than `MIN_SAMPLE` (the "full confidence at" column) — do not conflate the two. Only a
+ * single-sample detection (sampleSize < 2) is suppressed into "collecting evidence".
+ *
+ * Deliberately NOT applied to `deltas.ts`/`trends.ts`: those modules keep gating on each leak's
+ * own `MIN_SAMPLE` (full-confidence minimum) per the taxonomy's explicit note that a claim a leak
+ * *changed* needs more data than a claim it *exists* — do not unify these two gates.
+ */
+export const REPORTING_FLOOR = 2
 
 /** A raw leak candidate before ranking/confidence — the aggregation output this module produces. */
 export interface LeakCandidate {
