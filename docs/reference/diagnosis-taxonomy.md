@@ -26,7 +26,7 @@ Every mistake/blunder becomes an event: `{ gameId, ply, fenBefore, userMove, bes
 
 ## Leak types (v1)
 
-| # | Leak | Detection rule | Min sample to report |
+| # | Leak | Detection rule | Full confidence at |
 |---|---|---|---|
 | 1 | Fast-move blunders | blunder with `timeSpent < 10s` AND `clockBefore > 25%` of base time | 5 events |
 | 2 | Time-pressure errors | mistake+ with `clockBefore < 10%` of base time; also count losses on time in positions with winP ≥ 50 | 5 events |
@@ -37,7 +37,7 @@ Every mistake/blunder becomes an event: `{ gameId, ply, fenBefore, userMove, bes
 | 7 | Endgame leak (per material signature) | endgame entered with winP ≥ 60 but game not won, grouped by signature (R-endings, pawn endings, minor-piece, Q-endings) | 4 games |
 | 8 | Tilt | games started < 10 min after a loss have avg winP-drop-per-move ≥ 1.5× the player's baseline | 8 game pairs |
 
-Below min sample: leak may appear in a "collecting evidence" section but never in the ranked top 3.
+**Reporting floor (owner revision 2026-07-06): 2 of the leak's sample unit** (2 events for leaks 1–4, 2 games for 5–7, 2 game pairs for 8). Any detected leak at or above the floor appears in the ranked report — the report shows **all** such leaks, not a top-3 cutoff. Leaks below the "full confidence at" column carry an **early signal** label with their exact sample count. Detections below the floor (a single event/game) go to the "collecting evidence" section. The prior behavior (suppress below 4–8 samples) was revised by owner decision: surface early, label honestly.
 
 ## Motif classification (leak 4)
 
@@ -54,4 +54,4 @@ Rank by `eloCost × bandWeight`. Band weights (player rating): under 1000 — le
 
 ## Confidence
 
-`confidence = min(1, events / (2 × minSample))`, displayed as low/medium/high (<0.5 / <0.8 / ≥0.8). The report shows evidence counts and date range always — claims must be auditable by the user tapping into real positions.
+`confidence = min(1, samples / (2 × fullConfidenceMin))`, displayed as low/medium/high (<0.5 / <0.8 / ≥0.8); below the full-confidence minimum the UI additionally shows the "early signal" label. The report shows evidence counts and date range always — claims must be auditable by the user tapping into real positions. Delta and trend computations (T018/T020) keep their own per-window minimum samples: a claim that a leak *changed* needs more data than a claim that it *exists*, and that asymmetry is deliberate.
