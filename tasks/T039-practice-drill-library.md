@@ -2,8 +2,8 @@
 id: T039
 title: Practice drill library — never-empty queue, provenance badges
 phase: 8
-status: todo
-owner: ""
+status: in-progress
+owner: "implementer/sonnet/2026-07-07"
 depends_on: [T038]
 ---
 
