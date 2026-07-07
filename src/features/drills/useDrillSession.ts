@@ -1,25 +1,31 @@
 // Hook driving the drill screen (T016): loads today's due queue, tracks the
 // active card's session state, and reports each finished card's result to
 // T017's real SM-2 scheduler (T031 wiring — closes T017's "wired into the
-// T016 result hook" AC). The queue comes from srs.ts's `getDailyQueue`
-// (dueAt filter + retired exclusion + newest-mistake-first + cap); the
-// session.ts copy was deleted (M2 review minor 3, single source of truth).
+// T016 result hook" AC). The queue comes from the single queue-policy entry
+// point, `library/queue.ts`'s `getDailyQueueForUser` (T039: due game-sourced
+// cards first via srs.ts's `getMixedDailyQueue`/`getDailyQueue`, then
+// leak-matched library top-up) — the session.ts copy was deleted (M2 review
+// minor 3, single source of truth).
 //
 // UI-lifecycle glue (DB reads + React state), same pattern as
 // report/useReport.ts and report/detail/useLeakDetail.ts — no diagnosis/db
 // internals invented here.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ChessLeakDatabase } from '../../lib/db/schema'
-import { getDrillCards, getGame, putDrillCard } from '../../lib/db'
+import { getGame, putDrillCard } from '../../lib/db'
 import type { DrillCard } from '../../lib/db/types'
 import { generateDrillsForUser } from '../../lib/drills/generate'
-import { getDailyQueue, recordAttempt } from '../../lib/drills/srs'
+import { getDailyQueueForUser } from '../../lib/drills/library'
+import { recordAttempt } from '../../lib/drills/srs'
 import { gradeSession, startCardSession, type CardSessionState, type DrillGrade } from './session'
 
 export interface DrillProvenance {
+  /** Opponent username (game-sourced) or the curated theme text (library) — see `source`. */
   opponent: string
   playedAt: number
   gameUrl?: string
+  /** `'library'` for a curated practice card, undefined for a game-sourced one (T039 badges). */
+  source?: 'library'
 }
 
 export interface SessionSummaryEntry {
@@ -51,7 +57,17 @@ export type SrsResultHook = (card: DrillCard, grade: DrillGrade, now: number) =>
 /** Shipped result hook: T017's real scheduler. */
 export const defaultSrsResultHook: SrsResultHook = (card, grade, now) => recordAttempt(card, grade, now)
 
+/**
+ * Library cards (T039) have no source game — their provenance is the curated theme, not an
+ * opponent/date pulled from the `games` table. `theme` is always set on a library card (the
+ * loader always fills it in), but the fallback string keeps this defensive rather than assuming.
+ */
+function libraryProvenance(card: DrillCard): DrillProvenance {
+  return { opponent: card.theme ?? 'practice position', playedAt: card.playedAt, source: 'library' }
+}
+
 async function loadProvenance(db: ChessLeakDatabase, card: DrillCard, username: string): Promise<DrillProvenance> {
+  if (card.source === 'library') return libraryProvenance(card)
   const record = await getGame(db, card.gameId)
   if (!record) return { opponent: 'unknown opponent', playedAt: card.playedAt }
   const isWhite = record.white.username.toLowerCase() === username.toLowerCase()
@@ -133,8 +149,7 @@ export function useDrillSession(
         // best-effort, see comment above
       }
       if (disposed) return
-      const allCards = await getDrillCards(db, username as string)
-      const queue = getDailyQueue(allCards, now, cap)
+      const queue = await getDailyQueueForUser(db, username as string, now, cap)
       if (disposed) return
       const first = queue[0]
       const provenance = first ? await loadProvenance(db, first, username as string) : undefined

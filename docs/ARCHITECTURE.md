@@ -51,7 +51,7 @@ Tables split into player-agnostic (keyed by game identity, shared across profile
 - `moveEvals` — key `[gameId+ply]`. `{ gameId, ply, pass: 'shallow'|'deep', cp, mate?, bestLine[], depth }`. Immutable per (gameId, ply, pass); deep overwrites shallow for the same ply.
 - `analysisState` — key `gameId`. `{ status: 'pending'|'shallow-done'|'done', updatedAt }`. Makes the pipeline resumable.
 - `leaks` — derived, player-scoped. `{ username, leakType, events[], gamesAffected, eloCost, confidence, computedAt }`.
-- `drillCards` — player-scoped. `{ id, username, fen, sideToMove, solutionLine[], userMove, gameId, playedAt, srs: { interval, ease, dueAt, reps } }`.
+- `drillCards` — player-scoped. `{ id, username, fen, sideToMove, solutionLine[], userMove, gameId, playedAt, srs: { interval, ease, dueAt, reps, retired? }, refutation?, source?: 'library', theme? }`. `source`/`theme` (T039) tag curated practice cards from `src/lib/drills/library/` (never a source game — `gameId`/`userMove` are empty strings); undefined `source` means game-sourced, the original shape.
 - `profiles` — key `username`. `{ username, rating, lastSyncAt, settings }`.
 - `meta` — singleton `{ activeUsername }` selecting the current profile; switching profiles never deletes another profile's data.
 

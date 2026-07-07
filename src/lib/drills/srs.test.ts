@@ -8,6 +8,7 @@ import {
   RETIRE_MIN_INTERVAL_DAYS,
   RETIRE_MIN_REPS,
   getDailyQueue,
+  getMixedDailyQueue,
   isRetired,
   recordAttempt,
   updateSrs,
@@ -231,5 +232,44 @@ describe('getDailyQueue', () => {
     })
     const queue = getDailyQueue([graduated], 1000)
     expect(queue).toHaveLength(0)
+  })
+})
+
+describe('getMixedDailyQueue', () => {
+  it('returns only due game-sourced cards when they already fill the cap, never calling the top-up', () => {
+    const cards = Array.from({ length: 3 }, (_, i) => makeCard({ id: `c${i}`, playedAt: i, srs: freshSrs({ dueAt: 0 }) }))
+    let topUpCalls = 0
+    const queue = getMixedDailyQueue(
+      cards,
+      (remaining) => {
+        topUpCalls++
+        return Array.from({ length: remaining }, (_, i) => makeCard({ id: `top-${i}` }))
+      },
+      1000,
+      3,
+    )
+    expect(queue.map((c) => c.id)).toEqual(['c2', 'c1', 'c0'])
+    expect(topUpCalls).toBe(0)
+  })
+
+  it('tops up with library cards for the remaining slots when due cards do not fill the cap', () => {
+    const cards = [makeCard({ id: 'c0', srs: freshSrs({ dueAt: 0 }) })]
+    const queue = getMixedDailyQueue(
+      cards,
+      (remaining) => Array.from({ length: remaining }, (_, i) => makeCard({ id: `top-${i}` })),
+      1000,
+      3,
+    )
+    expect(queue.map((c) => c.id)).toEqual(['c0', 'top-0', 'top-1'])
+  })
+
+  it('tops up the full cap when there are no due cards at all', () => {
+    const queue = getMixedDailyQueue(
+      [],
+      (remaining) => Array.from({ length: remaining }, (_, i) => makeCard({ id: `top-${i}` })),
+      1000,
+      4,
+    )
+    expect(queue.map((c) => c.id)).toEqual(['top-0', 'top-1', 'top-2', 'top-3'])
   })
 })

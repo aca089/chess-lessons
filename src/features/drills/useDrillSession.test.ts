@@ -106,24 +106,29 @@ describe('useDrillSession + SM-2 wiring (T031)', () => {
     expect(finalCard!.srs.reps).toBe(5)
     expect(finalCard!.srs.retired).toBe(true)
 
-    // Retired card must not resurface in the daily queue even once its (huge) dueAt passes.
+    // T039: the queue is never empty — a retired game-sourced card must not resurface itself,
+    // but the (now-empty) slot it vacated is topped up with a library card instead of the queue
+    // going empty outright.
     rerender({ now: finalCard!.srs.dueAt + 1 })
     await waitFor(() => expect(result.current.state.loading).toBe(false))
-    expect(result.current.empty).toBe(true)
-    expect(result.current.state.current).toBeUndefined()
+    expect(result.current.empty).toBe(false)
+    expect(result.current.state.current?.card.id).not.toBe(finalCard!.id)
+    expect(result.current.state.current?.card.source).toBe('library')
   })
 
   it('keeps `now` stable across re-renders when the caller does not pass one (no per-render recompute regression)', async () => {
     await putDrillCards(db, [makeCard({ srs: { interval: 0, ease: 2.5, dueAt: 0, reps: 0 } })])
 
-    const { result, rerender } = renderHook(() => useDrillSession(db, USERNAME))
+    const { result, rerender } = renderHook(() => useDrillSession(db, USERNAME, { cap: 1 }))
 
     await waitFor(() => expect(result.current.state.loading).toBe(false))
     expect(result.current.state.current).toBeDefined()
+    const firstCardId = result.current.state.current!.card.id
 
-    // Finish the one card in the queue; the queue should become empty/complete
-    // rather than "reset" back to non-empty, which the T016 deviation entry
-    // flagged as the symptom of `now` being recomputed every render.
+    // Finish the one card in the queue; per T039 the queue's single slot (cap: 1) is topped up
+    // with a library card rather than the session completing outright — the important regression
+    // check (T016 deviation entry) is that `now` staying stable across renders doesn't cause the
+    // queue to silently reload and reset back to the *same* just-finished card.
     await act(async () => {
       const current = result.current.state.current!
       const { state: nextState } = attemptMove(current, { from: 'a1', to: 'a8' })
@@ -132,7 +137,6 @@ describe('useDrillSession + SM-2 wiring (T031)', () => {
     })
 
     rerender()
-    expect(result.current.sessionComplete).toBe(true)
-    expect(result.current.state.current).toBeUndefined()
+    expect(result.current.state.current?.card.id).not.toBe(firstCardId)
   })
 })

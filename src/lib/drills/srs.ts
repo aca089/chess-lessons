@@ -120,3 +120,26 @@ export function getDailyQueue(cards: DrillCard[], now: number = Date.now(), cap:
     .sort((a, b) => b.playedAt - a.playedAt)
     .slice(0, cap)
 }
+
+/**
+ * The single queue-policy entry point (T039): due game-sourced cards first (existing SRS order,
+ * via `getDailyQueue` above, unchanged), then library cards topping up to `cap` when there
+ * aren't enough due game-sourced cards — so the queue is never empty even for a brand-new
+ * profile. `pickLibraryTopUp` is injected by the caller (`src/lib/drills/library/queue.ts`'s
+ * DB-touching wiring) since ranking library candidates by "the player's current reported leaks"
+ * needs the `leaks` table, which this pure module doesn't touch; this function only owns the
+ * *mixing* policy (due-first, then top-up, capped) so there is exactly one place — this one —
+ * that decides queue order and size, per this task's `## Files` note ("coordinate: single
+ * `getDailyQueue` from T031").
+ */
+export function getMixedDailyQueue(
+  gameSourcedCards: DrillCard[],
+  pickLibraryTopUp: (remainingSlots: number) => DrillCard[],
+  now: number = Date.now(),
+  cap: number = DEFAULT_QUEUE_CAP,
+): DrillCard[] {
+  const due = getDailyQueue(gameSourcedCards, now, cap)
+  const remaining = cap - due.length
+  if (remaining <= 0) return due
+  return [...due, ...pickLibraryTopUp(remaining)]
+}
