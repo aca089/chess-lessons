@@ -2,8 +2,8 @@
 id: T041
 title: First-class sync button with visible status
 phase: 8
-status: todo
-owner: ""
+status: in-progress
+owner: implementer/sonnet/2026-07-07
 depends_on: [T040]
 ---
 
