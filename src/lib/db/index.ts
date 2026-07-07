@@ -30,8 +30,27 @@ export {
   getActiveUsername,
   setActiveUsername,
 } from './profiles'
+export {
+  deleteProfileData,
+  eraseAllData,
+  previewProfileDeletion,
+  type ProfileDeletionPreview,
+} from './dataManagement'
 
-import { createDatabase } from './schema'
+import { createDatabase, type ChessLeakDatabase } from './schema'
 
-/** Default shared database instance for app code. Tests should create their own. */
-export const db = createDatabase()
+/**
+ * Default shared database instance for app code. Tests should create their
+ * own. This is `let`, not `const`, because `eraseAllData` deletes the
+ * underlying Dexie connection and must be followed by a fresh instance —
+ * `setSharedDatabase` below is how callers (the "Erase all data" flow) swap
+ * every existing `import { db } from '../lib/db'` over to it. ESM named
+ * imports are live bindings, so reassigning this module-level variable is
+ * visible to every importer without them re-importing anything.
+ */
+export let db: ChessLeakDatabase = createDatabase()
+
+/** Swap the shared `db` instance app-wide (used after `eraseAllData`). */
+export function setSharedDatabase(next: ChessLeakDatabase): void {
+  db = next
+}
