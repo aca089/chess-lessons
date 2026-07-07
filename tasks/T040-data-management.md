@@ -2,8 +2,8 @@
 id: T040
 title: Clear data and start afresh — profile deletion and full reset
 phase: 8
-status: todo
-owner: ""
+status: in-progress
+owner: implementer/sonnet/2026-07-07
 depends_on: []
 ---
 
