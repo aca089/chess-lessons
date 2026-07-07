@@ -7,6 +7,8 @@ import { useCallback, useMemo, useState } from 'react'
 import { Screen } from '../../app/Screen'
 import { useAppStore } from '../../app/store'
 import { db } from '../../lib/db'
+import { createEngine } from '../../engine'
+import { ExplanationPanel } from './ExplanationPanel'
 import { InteractiveBoard } from './InteractiveBoard'
 import {
   attemptMove,
@@ -18,6 +20,7 @@ import {
   showSolution,
   type DrillGrade,
 } from './session'
+import { useCardExplanation } from './useCardExplanation'
 import { useDrillSession } from './useDrillSession'
 
 function formatDate(endTimeSecs: number): string {
@@ -90,6 +93,21 @@ export default function DrillsScreen() {
   const hint = current ? computeHintSquare(current) : undefined
   const boardFen = animatingFen ?? current?.fen
 
+  const grade = current ? gradeSession(current) : undefined
+  const showExplanation = !!current?.complete && !animatingFen
+  const { best, worst, worstStartFen, loadingWorst } = useCardExplanation(
+    db,
+    username ?? '',
+    current?.card,
+    showExplanation,
+    grade === 'failed',
+    createEngine,
+  )
+
+  const handleContinue = useCallback(() => {
+    void finishCurrentCard()
+  }, [finishCurrentCard])
+
   const handleUserMove = useCallback(
     (from: string, to: string, promotion?: string) => {
       if (!current) return false
@@ -127,12 +145,14 @@ export default function DrillsScreen() {
       setFeedback(undefined)
       setWrongSquare(undefined)
       setCurrent(() => nextCardState)
-      if (outcome.done) {
-        void finishCurrentCard()
-      }
+      // Completion no longer immediately advances to the next card — the
+      // explanation panel below (rendered while `current.complete` is true)
+      // holds the finished card on screen until the user taps "Continue"
+      // (T038: "Teach, don't just grade" — the board must stay put long
+      // enough to actually explain the position).
       return true
     },
-    [current, setCurrent, finishCurrentCard],
+    [current, setCurrent],
   )
 
   const handleHint = useCallback(() => {
@@ -156,11 +176,13 @@ export default function DrillsScreen() {
       () => {
         setAnimatingFen(undefined)
         setCurrent((s) => showSolution(s))
-        void finishCurrentCard()
+        // Falls through to the explanation panel (current.complete is now
+        // true) rather than advancing immediately — same "Continue" gate as
+        // a normal solve.
       },
       (positions.length + 1) * ANIMATION_STEP_MS,
     )
-  }, [current, setCurrent, finishCurrentCard])
+  }, [current, setCurrent])
 
   const progressLabel = useMemo(() => {
     if (!current || state.totalInSession === 0) return undefined
@@ -211,8 +233,6 @@ export default function DrillsScreen() {
     )
   }
 
-  const grade = gradeSession(current)
-
   return (
     <Screen title="Drills">
       <div className="flex items-center justify-between">
@@ -250,29 +270,76 @@ export default function DrillsScreen() {
         <span className="font-semibold text-rose-300">{current.card.userMove}</span> here and lost ground.
       </p>
 
-      <div className="mt-4 flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={handleHint}
-          disabled={!!animatingFen}
-          className="rounded-lg border border-slate-700 px-3 py-2 text-sm font-medium text-slate-200 hover:border-amber-500/50 disabled:opacity-50"
-        >
-          Hint
-        </button>
-        <button
-          type="button"
-          onClick={handleShowSolution}
-          disabled={!!animatingFen}
-          className="rounded-lg border border-slate-700 px-3 py-2 text-sm font-medium text-slate-200 hover:border-rose-500/50 disabled:opacity-50"
-        >
-          Show solution
-        </button>
-      </div>
+      {!showExplanation && (
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={handleHint}
+            disabled={!!animatingFen}
+            className="rounded-lg border border-slate-700 px-3 py-2 text-sm font-medium text-slate-200 hover:border-amber-500/50 disabled:opacity-50"
+          >
+            Hint
+          </button>
+          <button
+            type="button"
+            onClick={handleShowSolution}
+            disabled={!!animatingFen}
+            className="rounded-lg border border-slate-700 px-3 py-2 text-sm font-medium text-slate-200 hover:border-rose-500/50 disabled:opacity-50"
+          >
+            Show solution
+          </button>
+        </div>
+      )}
 
-      {current.usedHelp && (
+      {current.usedHelp && !showExplanation && grade && (
         <p className="mt-3 text-xs text-slate-500" data-testid="grade-preview">
           This card will be graded as "{GRADE_LABEL[grade]}".
         </p>
+      )}
+
+      {showExplanation && grade && (
+        <>
+          <p className="mt-3 text-sm font-semibold" data-testid="grade-result">
+            <span
+              className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ${GRADE_BADGE_CLASS[grade]}`}
+            >
+              {GRADE_LABEL[grade]}
+            </span>
+          </p>
+
+          {best && (
+            <ExplanationPanel
+              title="Why this works"
+              explanation={best}
+              startFen={current.card.fen}
+              orientation={orientation}
+              accentClassName="text-emerald-300"
+            />
+          )}
+
+          {grade === 'failed' && (
+            <>
+              {loadingWorst && <p className="mt-3 text-xs text-slate-500">Checking why your move fails…</p>}
+              {worst && worstStartFen && (
+                <ExplanationPanel
+                  title="Why your move doesn't work"
+                  explanation={worst}
+                  startFen={worstStartFen}
+                  orientation={orientation}
+                  accentClassName="text-rose-300"
+                />
+              )}
+            </>
+          )}
+
+          <button
+            type="button"
+            onClick={handleContinue}
+            className="mt-4 w-full rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-500"
+          >
+            Continue
+          </button>
+        </>
       )}
     </Screen>
   )

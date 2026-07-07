@@ -7,6 +7,16 @@ import { db, putDrillCards, putMoveEvals, setAnalysisStatus, upsertGames } from 
 import type { DrillCard, GameRecord, MoveEval } from '../../lib/db/types'
 import { useAppStore } from '../../app/store'
 
+// The drill screen now computes an on-demand engine refutation for failed
+// cards (T038) — mock the engine module the same way src/features/analyze's
+// tests do, so these UI tests never boot a real Stockfish worker.
+vi.mock('../../engine', () => ({
+  createEngine: () => ({
+    evaluate: async () => ({ cp: -300, bestLine: ['Qb4'], depth: 10 }),
+    dispose: () => {},
+  }),
+}))
+
 const USERNAME = 'alice'
 const MATE_IN_1_FEN = '6k1/5ppp/8/8/8/8/8/R6K w - - 0 1'
 
@@ -83,6 +93,12 @@ async function clickSquare(container: HTMLElement, square: string) {
   fireEvent.click(el)
 }
 
+/** Clicks the "Continue" button on the explanation panel to advance to the next card / summary. */
+async function clickContinue() {
+  const button = await screen.findByRole('button', { name: /continue/i })
+  fireEvent.click(button)
+}
+
 beforeEach(async () => {
   await db.delete()
   await db.open()
@@ -144,8 +160,28 @@ describe('DrillsScreen', () => {
     await clickSquare(container, 'a1')
     await clickSquare(container, 'a8')
 
+    expect(await screen.findByText(/why this works/i)).toBeInTheDocument()
+    // MATE_IN_1_FEN's solution (Ra8#) is a mate — the templated prose should
+    // name it as such, not fall back to a generic eval story.
+    expect(screen.getByText(/mate in 1/i)).toBeInTheDocument()
+    await clickContinue()
+
     await waitFor(() => expect(screen.getByText(/session complete/i)).toBeInTheDocument())
     expect(screen.getByText(/solved cleanly/i)).toBeInTheDocument()
+  })
+
+  it('shows "why your move doesn\'t work" naming the engine refutation reply after a failed card', async () => {
+    await upsertGames(db, [makeGame('g1')])
+    await putDrillCards(db, [makeCard()])
+
+    renderDrills()
+    await screen.findByText(/white to move/i)
+
+    fireEvent.click(screen.getByRole('button', { name: /show solution/i }))
+
+    expect(await screen.findByText(/why your move doesn't work/i, {}, { timeout: 3000 })).toBeInTheDocument()
+    // The mocked engine's scripted reply (Qb4) should appear in the panel's prose.
+    expect(screen.getByText(/Qb4/)).toBeInTheDocument()
   })
 
   it('marks a card as "with hints" once a hint is used before solving', async () => {
@@ -161,6 +197,9 @@ describe('DrillsScreen', () => {
     await clickSquare(container, 'a1')
     await clickSquare(container, 'a8')
 
+    expect(await screen.findByText(/why this works/i)).toBeInTheDocument()
+    await clickContinue()
+
     await waitFor(() => expect(screen.getByText(/session complete/i)).toBeInTheDocument())
     expect(screen.getByText(/solved with a hint/i)).toBeInTheDocument()
   })
@@ -174,7 +213,11 @@ describe('DrillsScreen', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /show solution/i }))
 
-    await waitFor(() => expect(screen.getByText(/session complete/i)).toBeInTheDocument(), { timeout: 3000 })
+    expect(await screen.findByText(/why this works/i, {}, { timeout: 3000 })).toBeInTheDocument()
+    expect(await screen.findByText(/why your move doesn't work/i)).toBeInTheDocument()
+    await clickContinue()
+
+    await waitFor(() => expect(screen.getByText(/session complete/i)).toBeInTheDocument())
     expect(screen.getByText(/needed the solution/i)).toBeInTheDocument()
   })
 
@@ -190,6 +233,9 @@ describe('DrillsScreen', () => {
 
     await clickSquare(container, 'a1')
     await clickSquare(container, 'a8')
+
+    expect(await screen.findByText(/why this works/i)).toBeInTheDocument()
+    await clickContinue()
 
     await waitFor(() => expect(screen.getByText('2 of 2')).toBeInTheDocument())
   })
