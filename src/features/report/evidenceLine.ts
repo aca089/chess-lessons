@@ -27,3 +27,16 @@ export function evidenceLine(leak: Leak): string {
   const range = dateRangeLabel(leak.earliestEndTime, leak.latestEndTime)
   return `${leak.events.length} ${eventWord} · ${leak.gamesAffected} ${gameWord}, ${range}`
 }
+
+/**
+ * "early signal — 2 games" / "early signal — 2 events" label for a leak below its full-confidence
+ * minimum but at or above the reporting floor (docs/reference/diagnosis-taxonomy.md's "Reporting
+ * floor"; docs/PRODUCT.md's "Confidence, not silence"). Uses `sampleSize` (the same count gated
+ * against `minSample`/the floor) so the exact number always matches what actually qualified the
+ * leak, whether that's raw events (leaks 1-4) or games affected (leaks 5-8).
+ */
+export function earlySignalLabel(leak: Leak): string {
+  const singular = leak.sampleUnit === 'games' ? 'game' : 'event'
+  const word = leak.sampleSize === 1 ? singular : `${singular}s`
+  return `Early signal — ${leak.sampleSize} ${word}`
+}

@@ -47,6 +47,10 @@ function makeLeak(overrides: Partial<Leak> = {}): Leak {
     earliestEndTime: 1000,
     latestEndTime: 2000,
     meetsMinSample: true,
+    sampleSize: 5,
+    meetsReportingFloor: true,
+    earlySignal: false,
+    sampleUnit: 'events',
     ...overrides,
   }
 }

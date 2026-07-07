@@ -1,19 +1,26 @@
-// Leak report screen (T013).
-// UX per docs/PRODUCT.md screen 3: top-3 ranked leaks with plain-language
-// name, specific evidence count, estimated Elo cost, and confidence — "the
-// oh no, that is exactly what I do moment". Every claim is auditable: the
-// header states the data basis (games/date range/rating) and each card shows
-// its own evidence line. Below-min-sample leaks collapse into a "collecting
-// evidence" section per the taxonomy spec. Evidence position rendering is
-// T014's scope (tap-through only stubs the route here). Trends over time
-// (T020) render below the ranked cards via `TrendsSection`.
+// Leak report screen (T013; reporting floor/no-cap revision T037).
+// UX per docs/PRODUCT.md screen 3 and the "Confidence, not silence" product
+// principle: every reported leak (at or above the 2-sample reporting floor)
+// renders as a ranked card with plain-language name, specific evidence count,
+// estimated Elo cost, and confidence — no top-3 cutoff. The first
+// `TOP_EMPHASIS_COUNT` cards keep extra visual weight so the "oh no, that is
+// exactly what I do moment" still lands at the top of a longer list.
+// Below-full-confidence leaks (below `minSample` but at/above the floor) show
+// an "early signal" badge with their exact sample count rather than being
+// hidden. Every claim is auditable: the header states the data basis
+// (games/date range/rating) and each card shows its own evidence line.
+// Only single-sample detections collapse into "collecting evidence" per the
+// taxonomy's reporting-floor spec. Evidence position rendering is T014's
+// scope (tap-through only stubs the route here). Trends over time (T020)
+// render below the ranked cards via `TrendsSection`, scoped to the top 3
+// leaks only (a chart-density choice, independent of the report's own cap).
 import { Link } from 'react-router-dom'
 import { Screen } from '../../app/Screen'
 import { useAppStore } from '../../app/store'
 import { db } from '../../lib/db'
 import type { Leak } from '../../lib/diagnosis/rank'
 import { copyForLeakType } from './copy'
-import { dateRangeLabel, evidenceLine } from './evidenceLine'
+import { dateRangeLabel, earlySignalLabel, evidenceLine } from './evidenceLine'
 import { SyncStatusBar } from './SyncStatus'
 import { TrendsSection } from './trends/TrendsSection'
 import { useLeakTrends } from './trends/useLeakTrends'
@@ -48,12 +55,29 @@ function ConfidenceBadge({ tier }: { tier: Leak['confidenceTier'] }) {
   )
 }
 
+/** Cards at the top of the ranked list (rank 1-3) keep extra visual emphasis (T037 AC). */
+const TOP_EMPHASIS_COUNT = 3
+
+function EarlySignalBadge({ leak }: { leak: Leak }) {
+  if (!leak.earlySignal) return null
+  return (
+    <span className="inline-flex items-center rounded-full bg-sky-500/20 px-2 py-0.5 text-xs font-semibold text-sky-300">
+      {earlySignalLabel(leak)}
+    </span>
+  )
+}
+
 function LeakCard({ leak, rank }: { leak: Leak; rank: number }) {
   const copy = copyForLeakType(leak.leakType)
+  const emphasized = rank <= TOP_EMPHASIS_COUNT
   return (
     <Link
       to={`/report/${encodeURIComponent(leak.leakType)}`}
-      className="block rounded-lg border border-slate-800 bg-slate-800/50 p-4 transition-colors hover:border-emerald-500/50"
+      className={`block rounded-lg border p-4 transition-colors hover:border-emerald-500/50 ${
+        emphasized
+          ? 'border-slate-700 bg-slate-800/70 shadow-md shadow-black/20'
+          : 'border-slate-800 bg-slate-800/50'
+      }`}
     >
       <div className="flex items-start justify-between gap-3">
         <div>
@@ -68,6 +92,7 @@ function LeakCard({ leak, rank }: { leak: Leak; rank: number }) {
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <span className="text-xs text-slate-500">{evidenceLine(leak)}</span>
         <ConfidenceBadge tier={leak.confidenceTier} />
+        <EarlySignalBadge leak={leak} />
       </div>
     </Link>
   )
@@ -93,7 +118,7 @@ function CollectingEvidenceSection({ leaks }: { leaks: Leak[] }) {
         Collecting evidence ({leaks.length})
       </summary>
       <p className="mt-2 text-xs text-slate-500">
-        Not enough evidence yet to rank these leaks — keep playing and analyzing to unlock them.
+        Only a single occurrence so far — keep playing and analyzing to surface these in the ranked report.
       </p>
       <ul className="mt-3">
         {leaks.map((leak) => (
@@ -189,7 +214,6 @@ export default function ReportScreen() {
 
   const ranked = leaks?.ranked ?? []
   const collecting = leaks?.collecting ?? []
-  const top3 = ranked.slice(0, 3)
 
   return (
     <Screen title="Report">
@@ -204,13 +228,13 @@ export default function ReportScreen() {
 
       <SyncStatusBar syncStatus={syncStatus} />
 
-      {top3.length === 0 ? (
+      {ranked.length === 0 ? (
         <p className="mt-6 text-sm text-slate-400">
           No leaks have crossed the reporting threshold yet — check "collecting evidence" below.
         </p>
       ) : (
         <div className="mt-6 space-y-3">
-          {top3.map((leak, i) => (
+          {ranked.map((leak, i) => (
             <LeakCard key={leak.leakType} leak={leak} rank={i + 1} />
           ))}
         </div>

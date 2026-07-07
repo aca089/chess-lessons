@@ -53,6 +53,10 @@ function leak(overrides: Partial<RankedLeaks['ranked'][number]> = {}): RankedLea
     earliestEndTime: 1_700_000_000,
     latestEndTime: 1_700_000_000,
     meetsMinSample: true,
+    sampleSize: 5,
+    meetsReportingFloor: true,
+    earlySignal: false,
+    sampleUnit: 'events',
     ...overrides,
   }
 }

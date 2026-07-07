@@ -11,7 +11,14 @@
 import type { ChessLeakDatabase } from '../db/schema'
 import type { LeakRecord } from '../db/types'
 import { clearDerived, putLeaks } from '../db/leaks'
-import { baseLeakNumber, detectLeaks, type GameLeakInput, type LeakCandidate } from './leaks'
+import {
+  REPORTING_FLOOR,
+  baseLeakNumber,
+  detectLeaks,
+  sampleUnitIsGames,
+  type GameLeakInput,
+  type LeakCandidate,
+} from './leaks'
 
 export type ConfidenceTier = 'low' | 'medium' | 'high'
 
@@ -29,6 +36,22 @@ export interface Leak {
   latestEndTime: number
   /** True once `sampleSize >= minSample` — below this, the leak is "collecting evidence" only. */
   meetsMinSample: boolean
+  /** The count that gates against `minSample`/the reporting floor (events for leaks 1-4, games for leaks 5-8). */
+  sampleSize: number
+  /**
+   * True once `sampleSize >= REPORTING_FLOOR` (2) — the gate for appearing in the ranked report at
+   * all (docs/reference/diagnosis-taxonomy.md's "Reporting floor"). Below this, the leak is
+   * "collecting evidence" only (single-sample detections).
+   */
+  meetsReportingFloor: boolean
+  /**
+   * True when the leak is reported but below its `minSample` full-confidence minimum — the report
+   * shows this leak with an "early signal" label and its exact sample count rather than staying
+   * silent (owner revision 2026-07-06).
+   */
+  earlySignal: boolean
+  /** What `sampleSize` counts — "events" for leaks 1-4, "games" for leaks 5-8 (taxonomy's sample unit). */
+  sampleUnit: 'events' | 'games'
 }
 
 /** Elo-cost ranking bands (player rating) and their per-leak-number weight multipliers (taxonomy spec). */
@@ -100,10 +123,14 @@ export function scoreLeak(candidate: LeakCandidate, playerRating: number): Leak 
     earliestEndTime: candidate.earliestEndTime,
     latestEndTime: candidate.latestEndTime,
     meetsMinSample: candidate.sampleSize >= candidate.minSample,
+    sampleSize: candidate.sampleSize,
+    meetsReportingFloor: candidate.sampleSize >= REPORTING_FLOOR,
+    earlySignal: candidate.sampleSize >= REPORTING_FLOOR && candidate.sampleSize < candidate.minSample,
+    sampleUnit: sampleUnitIsGames(baseLeakNumber(candidate.leakType)) ? 'games' : 'events',
   }
 }
 
-/** Ranked leaks (min-sample met, sorted by weighted Elo cost descending) plus the collecting list. */
+/** Ranked leaks (reporting floor met, sorted by weighted Elo cost descending) plus the collecting list. */
 export interface RankedLeaks {
   ranked: Leak[]
   collecting: Leak[]
@@ -111,17 +138,19 @@ export interface RankedLeaks {
 
 /**
  * `computeLeaks(gameRecords, playerRating) -> Leak[]` per the task's acceptance criteria — pure,
- * no DB access. Below-min-sample leaks are returned in a separate `collecting` list and never
- * appear in the ranked top set (taxonomy: "may appear in a collecting evidence section but never
- * in the ranked top 3").
+ * no DB access. Any leak at or above the reporting floor (2 of its sample unit) is `ranked`,
+ * sorted by weighted Elo cost descending, with no top-3 cutoff — below its `minSample`
+ * full-confidence minimum it carries `earlySignal: true` instead of being hidden. Only
+ * single-sample detections (below the floor) land in `collecting` (owner revision 2026-07-06,
+ * docs/reference/diagnosis-taxonomy.md's "Reporting floor").
  */
 export function computeLeaks(gameRecords: GameLeakInput[], playerRating: number): RankedLeaks {
   const candidates = detectLeaks(gameRecords)
   const scored = candidates.map((c) => scoreLeak(c, playerRating))
   const ranked = scored
-    .filter((l) => l.meetsMinSample)
+    .filter((l) => l.meetsReportingFloor)
     .sort((a, b) => b.weightedEloCost - a.weightedEloCost)
-  const collecting = scored.filter((l) => !l.meetsMinSample)
+  const collecting = scored.filter((l) => !l.meetsReportingFloor)
   return { ranked, collecting }
 }
 

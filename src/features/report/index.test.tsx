@@ -74,6 +74,10 @@ function leak(overrides: Partial<RankedLeaks['ranked'][number]> = {}): RankedLea
     earliestEndTime: 1_700_000_000,
     latestEndTime: 1_700_100_000,
     meetsMinSample: true,
+    sampleSize: 5,
+    meetsReportingFloor: true,
+    earlySignal: false,
+    sampleUnit: 'events',
     ...overrides,
   }
 }
@@ -101,7 +105,7 @@ describe('ReportScreen', () => {
     expect(computeLeaksForUserMock).not.toHaveBeenCalled()
   })
 
-  it('renders top-3 ranked leak cards with name, evidence, elo badge, and confidence once unlocked', async () => {
+  it('renders ALL ranked leak cards (no top-3 cap) with name, evidence, elo badge, and confidence once unlocked', async () => {
     await seedGames(30, 30)
     computeLeaksForUserMock.mockResolvedValue({
       ranked: [
@@ -110,7 +114,16 @@ describe('ReportScreen', () => {
         leak({ leakType: 'time-pressure-errors', eloCost: 20 }),
         leak({ leakType: 'conversion-failure', eloCost: 10 }),
       ],
-      collecting: [leak({ leakType: 'tilt', meetsMinSample: false, confidenceTier: 'low' })],
+      collecting: [
+        leak({
+          leakType: 'tilt',
+          meetsMinSample: false,
+          meetsReportingFloor: false,
+          earlySignal: false,
+          sampleSize: 1,
+          confidenceTier: 'low',
+        }),
+      ],
     })
 
     renderReport()
@@ -118,8 +131,8 @@ describe('ReportScreen', () => {
     expect(await screen.findByText('Fast-move blunders')).toBeInTheDocument()
     expect(screen.getByText('Hanging pieces')).toBeInTheDocument()
     expect(screen.getByText('Time-pressure errors')).toBeInTheDocument()
-    // Only the top 3 render as cards; conversion-failure is 4th and excluded.
-    expect(screen.queryByText('Conversion failure')).not.toBeInTheDocument()
+    // All reported leaks render as cards now — no top-3 cutoff (T037).
+    expect(screen.getByText('Conversion failure')).toBeInTheDocument()
 
     expect(screen.getByText('≈42 Elo')).toBeInTheDocument()
     expect(screen.getAllByText('High confidence').length).toBeGreaterThan(0)
@@ -127,8 +140,32 @@ describe('ReportScreen', () => {
     expect(screen.getByText(/30 games analyzed/)).toBeInTheDocument()
     expect(screen.getByText(/1450 rating/)).toBeInTheDocument()
 
-    // Collecting evidence section present but collapsed by default.
+    // Collecting evidence section present but collapsed by default, single-sample only.
     expect(screen.getByText(/Collecting evidence \(1\)/)).toBeInTheDocument()
+  })
+
+  it('shows the early-signal label with exact sample count for a below-full-confidence leak', async () => {
+    await seedGames(30, 30)
+    computeLeaksForUserMock.mockResolvedValue({
+      ranked: [
+        leak({
+          leakType: 'hanging-pieces',
+          eloCost: 15,
+          meetsMinSample: false,
+          meetsReportingFloor: true,
+          earlySignal: true,
+          sampleSize: 2,
+          sampleUnit: 'events',
+          confidenceTier: 'low',
+        }),
+      ],
+      collecting: [],
+    })
+
+    renderReport()
+
+    expect(await screen.findByText('Hanging pieces')).toBeInTheDocument()
+    expect(screen.getByText('Early signal — 2 events')).toBeInTheDocument()
   })
 
   it('shows a "still analyzing" note when the pipeline has not finished all games', async () => {
