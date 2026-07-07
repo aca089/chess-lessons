@@ -2,8 +2,8 @@
 id: T038
 title: Drill explanations — why the best move works, why yours fails
 phase: 8
-status: todo
-owner: ""
+status: in-progress
+owner: implementer/sonnet/2026-07-07
 depends_on: []
 ---
 
