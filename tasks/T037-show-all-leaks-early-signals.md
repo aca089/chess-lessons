@@ -2,8 +2,8 @@
 id: T037
 title: Report all detected leaks with early-signal floor of 2
 phase: 8
-status: todo
-owner: ""
+status: in-progress
+owner: "implementer/sonnet/2026-07-07"
 depends_on: []
 ---
 
