@@ -539,3 +539,17 @@ exactly the gap that hid both this bug and T034's original one.
   `stockfishAssets.ts`'s `selectStockfishBuild` doc comment — it depends on reading the current
   build's exact boolean-expression structure, which the npm package does not treat as a stable
   public API.
+
+### 2026-07-07 · T041 · implementer/sonnet · one more flaky-under-load full-suite failure, same family as T014/T018
+
+`npm run check`'s first full-suite run after landing T041 failed exactly one test —
+`src/features/report/detail/index.test.tsx`'s "renders the explainer paragraph and move evidence
+for a move-level leak" — with `ReferenceError: ResizeObserver is not defined` thrown from
+`src/features/shared/Board.tsx`'s mount effect. T041 never touches `Board.tsx` or
+`features/report/detail/**`. Confirmed environmental, not a regression: the same test passes 3/3
+in isolation (`npx vitest run src/features/report/detail/index.test.tsx`), and a second full
+`npm run check` run immediately after (no code changes) was 58/58 files, 551/551 tests green. Same
+family as the T014/T018 `waitFor`-under-CPU-contention entries above, but this one is a missing
+global under worker-pool scheduling pressure rather than a timing margin — flagging in case a
+future agent sees `ResizeObserver is not defined` and wonders whether their change caused it; a
+retry of the full suite is the fix, not a source change.

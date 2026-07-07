@@ -1,10 +1,13 @@
 // Profile block (desktop sidebar footer) / profile chip (mobile top bar) with
-// a menu offering "Switch user", "Re-sync", "Delete this profile…", and
-// "Erase all data…" (T035 added switch/re-sync; T040 adds the two
-// destructive actions — owner feedback 2026-07-06 wanted an explicit way to
-// clear data and start afresh). ADR-0006 makes profile *switching*
-// non-destructive; deletion here is always a separate, explicitly-confirmed
-// action, never a side effect of switching.
+// a menu offering "Switch user", "Delete this profile…", and "Erase all
+// data…" (T035 added switch-user and an in-menu "Re-sync" item; T040 added
+// the two destructive actions — owner feedback 2026-07-06 wanted an explicit
+// way to clear data and start afresh; T041 removed the in-menu "Re-sync" in
+// favor of the always-visible `SyncControl` rendered next to this menu in
+// AppLayout, which shows in-flight/last-synced/result state that this menu
+// item never did). ADR-0006 makes profile *switching* non-destructive;
+// deletion here is always a separate, explicitly-confirmed action, never a
+// side effect of switching.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -15,7 +18,6 @@ import {
   setSharedDatabase,
   type ProfileDeletionPreview,
 } from '../lib/db'
-import { syncUser } from '../lib/sync'
 import { useAppStore } from './store'
 
 interface ProfileMenuProps {
@@ -31,7 +33,6 @@ export function ProfileMenu({ username, rating, variant }: ProfileMenuProps) {
   const navigate = useNavigate()
   const setUsername = useAppStore((s) => s.setUsername)
   const [open, setOpen] = useState(false)
-  const [syncing, setSyncing] = useState(false)
   const [dialog, setDialog] = useState<ConfirmDialog | null>(null)
   const [busy, setBusy] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -59,18 +60,6 @@ export function ProfileMenu({ username, rating, variant }: ProfileMenuProps) {
     setUsername(null)
     navigate('/')
   }, [navigate, setUsername])
-
-  const handleResync = useCallback(() => {
-    setOpen(false)
-    setSyncing(true)
-    void syncUser(db, username)
-      .catch(() => {
-        // Best-effort: the report screen's own sync-on-mount (T018) is the
-        // authoritative sync path with error surfacing; this menu action is
-        // a convenience trigger, so a failure here just stops the spinner.
-      })
-      .finally(() => setSyncing(false))
-  }, [username])
 
   const handleOpenDeleteProfile = useCallback(() => {
     setOpen(false)
@@ -150,15 +139,6 @@ export function ProfileMenu({ username, rating, variant }: ProfileMenuProps) {
             className="flex min-h-11 w-full items-center px-3 py-2 text-left text-sm text-slate-100 hover:bg-slate-700"
           >
             Switch user
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={handleResync}
-            disabled={syncing}
-            className="flex min-h-11 w-full items-center px-3 py-2 text-left text-sm text-slate-100 hover:bg-slate-700 disabled:opacity-50"
-          >
-            {syncing ? 'Re-syncing…' : 'Re-sync'}
           </button>
           <div className="my-1 border-t border-slate-700" />
           <button

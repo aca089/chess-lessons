@@ -6,9 +6,24 @@ import { AppLayout } from './AppLayout'
 import { useAppStore } from './store'
 import { db } from '../lib/db'
 
+const { syncUserMock } = vi.hoisted(() => ({ syncUserMock: vi.fn() }))
+
+vi.mock('../lib/sync', () => ({
+  syncUser: syncUserMock,
+}))
+
 beforeEach(async () => {
   vi.stubGlobal('fetch', vi.fn())
-  useAppStore.setState({ username: null, hydrated: false })
+  syncUserMock.mockReset()
+  syncUserMock.mockResolvedValue({ username: 'alice', newGamesCount: 0, parseFailures: 0, syncedAt: 1 })
+  useAppStore.setState({
+    username: null,
+    hydrated: false,
+    syncing: false,
+    lastSyncAt: undefined,
+    newGamesCount: undefined,
+    syncError: false,
+  })
   await db.delete()
   await db.open()
 })
@@ -52,5 +67,16 @@ describe('AppLayout', () => {
     renderLayout()
 
     expect((await screen.findAllByText('alice')).length).toBeGreaterThan(0)
+  })
+
+  it('renders a visible sync control (icon button in the mobile top bar, status block in the desktop sidebar) once a profile is active', async () => {
+    await db.meta.put({ id: 'singleton', activeUsername: 'alice' })
+    await db.profiles.put({ username: 'alice', rating: 1400 })
+
+    renderLayout()
+
+    await screen.findAllByText('alice')
+    const syncButtons = await screen.findAllByRole('button', { name: /sync/i })
+    expect(syncButtons.length).toBeGreaterThanOrEqual(2) // one per layout (mobile icon + desktop block)
   })
 })
